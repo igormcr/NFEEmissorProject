@@ -17,6 +17,7 @@ digitais e intermediar as chamadas do frontend para a API fiscal de NFe.
   `userId` autenticado.
 - Proxy autenticado para emissão, consulta, status, cancelamento, carta de
   correção e inutilização de NFe.
+- Proxy autenticado para o serviço separado de integração de NFS-e.
 - Encaminhamento do certificado descriptografado apenas para a API fiscal
   durante a chamada, sem devolvê-lo ao frontend.
 
@@ -37,6 +38,7 @@ Todas as rotas abaixo, exceto registro e login, exigem
 | `PATCH` | `/api/v1/certificados/:id/cliente` | Associar certificado a cliente |
 | `DELETE` | `/api/v1/certificados/:id` | Remover certificado |
 | `*` | `/api/v1/nfe/*` | Encaminhar operação para a API fiscal |
+| `*` | `/api/v1/nfse/*` | Encaminhar operação para o serviço NFS-e |
 
 As operações de certificado e NFe que dependem de um cliente exigem o header
 `X-Client-Id`.
@@ -53,6 +55,8 @@ DB_PASSWORD=senha
 DB_NAME=NFEEmissor
 JWT_SECRET=uma-chave-com-pelo-menos-32-caracteres
 FISCAL_API_URL=http://localhost:5082
+NFSE_API_URL=http://localhost:3010
+NFSE_INTERNAL_API_KEY=
 PORT=3000
 NODE_ENV=development
 ```

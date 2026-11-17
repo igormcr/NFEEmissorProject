@@ -12,6 +12,7 @@ O repositório reúne o aplicativo (Front) e o BFF (Backend for Frontend). Um **
 |--------|-------|-----------|
 | Front | [`NFEEmissorFront`](./NFEEmissorFront) | Interface em Expo + React (TypeScript) para emitir, consultar e acompanhar NFe e gerenciar certificados |
 | BFF | [`NFEEmissorBFF`](./NFEEmissorBFF) | Camada intermediária em Node.js entre o Front e a API de NFe: autenticação, dados dos clientes, certificados e roteamento |
+| Integração NFS-e | [`NFEEmissorNFSe`](./NFEEmissorNFSe) | Serviço Node.js separado para emissão, consulta e cancelamento de NFS-e via adaptador do Sistema Nacional |
 | API NFEEmissor | _[pasta ou repositório da API]_ | API de NFe executada em container Docker (Swagger em `localhost:5000`), com banco MS SQL Server |
 | Assistente fiscal (RAG) | [Repositório separado](https://github.com/igormcr/Assistente-Fiscal-de-NFe--RAG----Integra--o-com-o-NFEEmissorFront) | Assistente com IA que explica rejeições da SEFAZ e tira dúvidas de preenchimento, citando a documentação oficial |
 
@@ -44,6 +45,7 @@ flowchart LR
 **Em desenvolvimento:**
 - BFF com autenticação, cadastro de clientes e armazenamento seguro de certificados
 - Migração do Front para consumir o BFF
+- Serviço separado de integração com NFS-e, inicialmente preparado para homologação no Sistema Nacional
 - Assistente fiscal com IA: explicar rejeições, analisar XML e tirar dúvidas, sempre com citação da fonte
 
 ## Como rodar
@@ -102,6 +104,7 @@ NFEEmissorProject/
 │       ├── lib/          # client da API e helpers de certificado
 │       ├── constants/ hooks/ types/
 ├── NFEEmissorBFF/     # Backend for Frontend (Node.js)
+├── NFEEmissorNFSe/     # Integração isolada com o Sistema Nacional da NFS-e
 └── README.md
 ```
 
