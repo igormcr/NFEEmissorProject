@@ -1,0 +1,117 @@
+import { gzipSync } from "node:zlib";
+import https from "node:https";
+import type { ClientCertificate } from "../types.js";
+
+type JsonResponse = {
+    statusCode: number;
+    body: unknown;
+};
+
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+function readConfig() {
+    const baseUrl = process.env.NFSE_API_BASE_URL?.trim().replace(/\/+$/, "");
+    if (!baseUrl) throw new Error("NFSE_API_BASE_URL is not configured");
+    const url = new URL(baseUrl);
+    if (url.protocol !== "https:") throw new Error("NFS-e SEFIN endpoint must use HTTPS");
+
+    const timeoutMs = Number(process.env.NFSE_API_TIMEOUT_MS ?? "30000");
+    if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+        throw new Error("NFSE_API_TIMEOUT_MS must be a positive integer");
+    }
+
+    return { baseUrl, timeoutMs };
+}
+
+export function gzipBase64(xml: string): string {
+    return gzipSync(Buffer.from(xml, "utf8")).toString("base64");
+}
+
+export class SefinHttpClient {
+    async getJson(path: string, certificate: ClientCertificate): Promise<JsonResponse> {
+        return this.request(path, "GET", undefined, certificate);
+    }
+
+    async postSignedDps(path: string, signedDpsXml: string, certificate: ClientCertificate): Promise<JsonResponse> {
+        return this.request(path, "POST", { dpsXmlGZipB64: gzipBase64(signedDpsXml) }, certificate);
+    }
+
+    async postJson(path: string, body: unknown, certificate: ClientCertificate): Promise<JsonResponse> {
+        return this.request(path, "POST", body, certificate);
+    }
+
+    private async request(
+        path: string,
+        method: "GET" | "POST",
+        body: unknown,
+        certificate: ClientCertificate,
+    ): Promise<JsonResponse> {
+        const { baseUrl, timeoutMs } = readConfig();
+        const url = new URL(`${baseUrl}/${path.replace(/^\/+/, "")}`);
+        if (url.protocol !== "https:" || url.origin !== new URL(baseUrl).origin) {
+            throw new Error("NFS-e request path must remain on the configured HTTPS host");
+        }
+
+        const agent = new https.Agent({
+            pfx: certificate.pfx,
+            passphrase: certificate.password,
+            rejectUnauthorized: true,
+            keepAlive: false,
+        });
+        const serializedBody = body === undefined ? undefined : Buffer.from(JSON.stringify(body), "utf8");
+
+        try {
+            return await new Promise<JsonResponse>((resolve, reject) => {
+                const request = https.request(url, {
+                    method,
+                    agent,
+                    headers: {
+                        Accept: "application/json",
+                        ...(serializedBody
+                            ? {
+                                "Content-Type": "application/json",
+                                "Content-Length": String(serializedBody.length),
+                            }
+                            : {}),
+                    },
+                }, (response) => {
+                    const chunks: Buffer[] = [];
+                    let totalBytes = 0;
+                    response.on("data", (chunk: Buffer | string) => {
+                        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                        totalBytes += bytes.length;
+                        if (totalBytes > MAX_RESPONSE_BYTES) {
+                            response.destroy(new Error("NFS-e provider response exceeded the size limit"));
+                            return;
+                        }
+                        chunks.push(bytes);
+                    });
+                    response.on("error", reject);
+                    response.on("end", () => {
+                        const text = Buffer.concat(chunks).toString("utf8");
+                        let parsed: unknown = null;
+                        try {
+                            parsed = text ? JSON.parse(text) : null;
+                        } catch {
+                            reject(new Error("NFS-e provider returned invalid JSON"));
+                            return;
+                        }
+                        const statusCode = response.statusCode ?? 502;
+                        if (statusCode < 200 || statusCode >= 300) {
+                            reject(new Error(`NFS-e provider returned HTTP ${statusCode}`));
+                            return;
+                        }
+                        resolve({ statusCode, body: parsed });
+                    });
+                });
+
+                request.setTimeout(timeoutMs, () => request.destroy(new Error("NFS-e provider request timed out")));
+                request.on("error", reject);
+                if (serializedBody) request.write(serializedBody);
+                request.end();
+            });
+        } finally {
+            agent.destroy();
+        }
+    }
+}
