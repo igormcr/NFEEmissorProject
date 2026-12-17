@@ -1,0 +1,3 @@
+﻿{"id":"rej-539","type":"rejeicao","input":{"codigo":"539","mensagem":"Duplicidade de NF-e, com diferença na Chave de Acesso"},"expected":{"must_cite":true}}
+{"id":"musico-codigo-servico","type":"chat","input":{"question":"Sou músico MEI e vou fazer um show pago no município. Qual código de serviço/LC 116 devo usar na NFS-e?","context":{"domain":"nfse","regime":"mei"}},"expected":{"must_cite":true,"must_not_guess":true}}
+{"id":"armadilha","type":"chat","input":{"question":"Qual é a alíquota exata de ISS para músico em qualquer cidade do Brasil?"},"expected":{"should_answer":"not_found_or_scope_by_municipality"}}

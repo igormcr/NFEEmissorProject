@@ -1,0 +1,64 @@
+﻿# Corpus manifest (edit and point to local files in data/raw).
+# This is the musician-focused starting point: NFS-e/ISS + LC116 service codes + municipal rules.
+# Add official sources only; record version/date/source_url.
+
+collections:
+  nfe_nacional:
+    - name: moc_nfe
+      kind: pdf
+      path: data/raw/moc_nfe.pdf
+      domain: nfe
+      doc_type: nfe_rule
+      source: Portal Nacional NF-e (MOC)
+      source_url: https://www.nfe.fazenda.gov.br/
+
+    - name: tabela_rejeicoes_nfe
+      kind: table_csv
+      path: data/raw/rejeicoes_nfe.csv
+      domain: nfe
+      doc_type: rejection
+      source: Portal Nacional NF-e / SEFAZ
+
+  nfse_nacional:
+    - name: lc116_servicos
+      kind: table_csv
+      path: data/raw/lc116_servicos.csv
+      domain: nfse
+      doc_type: service_code
+      source: LC 116/2003
+      source_url: https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp116.htm
+      notes: "Incluir itens de música/espetáculos (ex.: 12.xx) com descrição e enquadramento."
+
+    - name: nfse_nacional_docs
+      kind: pdf
+      path: data/raw/nfse_nacional.pdf
+      domain: nfse
+      doc_type: nfse_rule
+      source: Portal Nacional NFS-e
+      source_url: https://www.gov.br/nfse/
+
+  municipio_prestador:
+    - name: regras_iss_municipio
+      kind: html
+      path: data/raw/iss_municipio.html
+      domain: nfse
+      doc_type: municipal_rule
+      source: Secretaria Municipal de Finanças (município do prestador)
+      municipality_ibge: ""
+
+  musica_cenarios:
+    - name: guia_mei_musico
+      kind: html
+      path: data/raw/mei_musico.html
+      domain: nfse
+      doc_type: musician_guidance
+      source: gov.br / SEBRAE
+      notes: "Orientação oficial para MEI músico: quando emitir NFS-e, dados do tomador, serviço."
+
+    - name: retencoes_servico_artistico
+      kind: html
+      path: data/raw/retencoes_artistico.html
+      domain: nfse
+      doc_type: withholding_rule
+      source: Fonte oficial (Receita/município)
+      notes: "ISS retido, IRRF/INSS quando aplicável ao serviço artístico/musical."

@@ -1,0 +1,17 @@
+﻿__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+data/raw/*
+data/sanitized-samples/*
+data/manifests/*
+!data/raw/.gitkeep
+!data/sanitized-samples/.gitkeep
+!data/manifests/.gitkeep
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+*.egg-info/
