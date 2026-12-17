@@ -11,11 +11,47 @@ Este serviço implementa:
 - contrato interno de emissão, consulta e cancelamento;
 - validação de dados essenciais do prestador, tomador e serviço;
 - rotas HTTP autenticáveis por uma chave interna;
-- adaptador HTTP para a API oficial, com caminhos configurados por ambiente;
+- transporte HTTPS com mTLS usando o certificado A1 selecionado pelo BFF;
+- helper para o envelope SEFIN em JSON com `dpsXmlGZipB64` (GZIP + Base64);
 - tratamento explícito de timeout, respostas inválidas e erros upstream.
+- gerador e assinatura XMLDSig para uma fixture fictícia, com teste offline;
+- validação da fixture assinada contra o XSD DPS v1.01.
 
-Os caminhos e a autenticação da API nacional não são presumidos no código:
-preencha-os conforme a versão do manual oficial que será homologada.
+O gerador/assinador atual é um incremento de desenvolvimento, não uma
+implementação fiscal pronta. A emissão e o cancelamento continuam retornando
+`501`; o serviço não envia o contrato interno como se fosse uma DPS. Ainda
+faltam validar os dados e regras fiscais do contribuinte, confirmar as regras
+oficiais de XMLDSig para a versão vigente, implementar numeração persistente e
+concluir os fluxos SEFIN.
+
+## XSD oficial da NFS-e Nacional
+
+Os XSDs genéricos da NFS-e Nacional, versão 1.01, estão em
+[`schemas/national-v1.01`](./schemas/national-v1.01). Foram obtidos do pacote
+oficial publicado na página de [documentação técnica atual](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual):
+
+[`esquemas-xsd-v1.01-20260209.zip`](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.01-20260209.zip)
+
+O pacote inclui os esquemas de DPS, NFS-e, eventos, pedidos de registro,
+tipos simples/complexos e XMLDSig. Ele é diferente dos esquemas da **NFS-e
+Via** (transporte rodoviário), disponíveis em outra página do portal.
+
+Use os arquivos para validar o XML e orientar o gerador/assinador. A presença
+do XSD não substitui as regras do manual, anexos de domínio, validações
+tributárias nem a conferência de atualizações publicadas pelo portal.
+
+Para executar a geração, assinatura, teste criptográfico e validação XSD da
+fixture fictícia:
+
+```powershell
+npm test
+npm run validate:xsd
+```
+
+O comando `validate:xsd` usa um certificado autoassinado temporário e remove
+os arquivos temporários ao terminar. Ele valida a estrutura da fixture, mas
+não envia nada à SEFIN nem demonstra aceitação fiscal/homologação. Não use
+essa fixture ou o certificado temporário para emissão real.
 
 ## Execução
 
@@ -26,7 +62,7 @@ npm run build
 npm start
 ```
 
-Para proteger as rotas, configure `NFSE_INTERNAL_API_KEY` e envie:
+Configure uma chave interna (obrigatória em produção) e envie:
 
 ```text
 X-Internal-Api-Key: valor-configurado
@@ -39,9 +75,9 @@ Rotas:
 - `GET /api/v1/nfse/status/:id`
 - `POST /api/v1/nfse/cancelar`
 
-O payload recebido é convertido para um envelope `DPS` pelo adaptador. O
-leiaute oficial/XML e os campos específicos do município devem ser validados
-com os XSD e tabelas da versão do manual antes da emissão fiscal.
+Para consulta, o serviço recebe o PFX do BFF somente durante a chamada e usa
+o certificado no handshake mTLS. O certificado nunca é enviado pelo Front nem
+persistido neste serviço.
 
 ## Integração com o Front e o BFF
 
@@ -50,6 +86,9 @@ O Front não chama este serviço diretamente. O fluxo é:
 ```text
 Front --Bearer + X-Client-Id--> NFEEmissorBFF --X-Internal-Api-Key--> NFEEmissorNFSe
 ```
+
+O BFF encaminha o certificado e a senha no corpo da chamada interna; em
+produção, `NFSE_API_URL` deve usar HTTPS. O Front não recebe material do A1.
 
 Configure no `.env` do BFF:
 
@@ -89,7 +128,8 @@ Exemplo de corpo enviado ao BFF:
 }
 ```
 
-O serviço responde `202` quando o provedor aceita a solicitação. O `id`
-retornado deve ser consultado por `consultarNfse`. Esse teste somente será uma
-emissão fiscal de homologação quando `NFSE_API_BASE_URL`, os caminhos
-`NFSE_API_*_PATH` e a autenticação forem preenchidos conforme o manual oficial.
+O endpoint de emissão continua retornando `501` até a implementação e
+validação fiscal do fluxo completo de geração, assinatura e envio da DPS. A
+consulta pode ser testada com uma chave de acesso válida e certificado
+habilitado no ambiente restrito. O contrato de DPS/eventos deve seguir o XSD
+vigente, não apenas o manual v1.2 de 2025.
