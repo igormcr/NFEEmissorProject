@@ -147,3 +147,35 @@ export type InutilizarRequest = {
     justificativa: string;
     modelo?: string;
 };
+
+export type NfseAmbiente = 'homologacao' | 'producao';
+
+export type EmitirNfseRequest = {
+    ambiente: NfseAmbiente;
+    prestador?: {
+        cnpj?: string;
+        inscricaoMunicipal?: string;
+        codigoMunicipio?: string;
+    };
+    tomador: {
+        documento?: string;
+        razaoSocial: string;
+        email?: string;
+        codigoMunicipio?: string;
+    };
+    servico: {
+        codigoTributacaoMunicipio?: string;
+        itemListaServico?: string;
+        descricao: string;
+        valor: number;
+        aliquotaIss?: number;
+        issRetido?: boolean;
+    };
+    referencia?: string;
+};
+
+export type NfseProviderResponse = {
+    id: string;
+    status: string;
+    raw: unknown;
+};

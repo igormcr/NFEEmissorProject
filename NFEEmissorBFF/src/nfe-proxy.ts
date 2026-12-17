@@ -7,7 +7,7 @@ import { getAuthenticatedUserId } from "./auth.js";
 
 const fiscalApiUrl = process.env.FISCAL_API_URL ?? "http://localhost:5082";
 
-async function certificateHeaders(request: Request): Promise<Record<string, string>> {
+export async function certificateHeaders(request: Request): Promise<Record<string, string>> {
     const userId = getAuthenticatedUserId(request);
 
     const clientId = request.header("X-Client-Id")?.trim();

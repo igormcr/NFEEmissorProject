@@ -8,6 +8,7 @@ import {
     listCertificates,
 } from "./certificate-routes.js";
 import { proxyNfeRequest } from "./nfe-proxy.js";
+import { proxyNfseRequest } from "./nfse-proxy.js";
 import { createClient, deleteClient, listClients, updateClient } from "./client-routes.js";
 import { authenticateRequest } from "./auth.js";
 import { currentUser, login, register } from "./auth-routes.js";
@@ -49,6 +50,7 @@ app.post("/api/v1/clientes", createClient);
 app.put("/api/v1/clientes/:id", updateClient);
 app.delete("/api/v1/clientes/:id", deleteClient);
 app.use("/api/v1/nfe", proxyNfeRequest);
+app.use("/api/v1/nfse", proxyNfseRequest);
 
 try {
     await AppDataSource.initialize();

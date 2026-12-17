@@ -1,7 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 
 import { authStorage } from '@/lib/auth-storage';
-import { Ambiente, CancelarRequest, CartaCorrecaoRequest, ConsultaRequest, InutilizarRequest, Uf, Client } from '@/types/nfe';
+import { Ambiente, CancelarRequest, CartaCorrecaoRequest, ConsultaRequest, EmitirNfseRequest, InutilizarRequest, NfseAmbiente, NfseProviderResponse, Uf, Client } from '@/types/nfe';
 
 const baseURL = process.env.EXPO_PUBLIC_BFF_URL ?? 'http://localhost:3000';
 
@@ -25,6 +25,18 @@ export async function consultarNfe({ chave, uf, ambiente }: ConsultaRequest) { r
 export async function cancelarNfe(payload: CancelarRequest) { return api.post('/api/v1/nfe/cancelar', payload); }
 export async function enviarCartaCorrecao(payload: CartaCorrecaoRequest) { return api.post('/api/v1/nfe/cce', payload); }
 export async function inutilizarNfe(payload: InutilizarRequest) { return api.post('/api/v1/nfe/inutilizar', payload); }
+export async function emitirNfse(payload: EmitirNfseRequest, clientId: string) {
+    return bffApi.post<NfseProviderResponse>('/api/v1/nfse/emitir', payload, { headers: { 'X-Client-Id': clientId } });
+}
+export async function consultarNfse(id: string, ambiente: NfseAmbiente, clientId: string) {
+    return bffApi.get<NfseProviderResponse>(`/api/v1/nfse/status/${encodeURIComponent(id)}`, {
+        params: { ambiente },
+        headers: { 'X-Client-Id': clientId },
+    });
+}
+export async function cancelarNfse(payload: { ambiente: NfseAmbiente; identificador: string; justificativa: string }, clientId: string) {
+    return bffApi.post<NfseProviderResponse>('/api/v1/nfse/cancelar', payload, { headers: { 'X-Client-Id': clientId } });
+}
 
 export async function uploadCertificate(file: Blob, fileName: string, password: string, clientId: string) {
     const formData = new FormData();
