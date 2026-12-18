@@ -70,8 +70,8 @@ Rotas:
 
 - `GET /health`
 - `POST /api/v1/nfse/emitir`
-- `GET /api/v1/nfse/status/:id`
-- `POST /api/v1/nfse/cancelar`
+- `POST /api/v1/nfse/status/:id` — recebe no corpo JSON `{"ambiente":"homologacao"}` ou `{"ambiente":"producao"}` (e o certificado interno quando chamado pelo BFF)
+- `POST /api/v1/nfse/cancelar` — rota existe, mas o cancelamento permanece desabilitado e retorna erro até a implementação do XML de evento assinado
 
 Configure no `.env` endpoints distintos:
 
@@ -82,7 +82,11 @@ NFSE_API_HOMOLOGACAO_STATUS_PATH_TEMPLATE=/nfse/{id}
 NFSE_API_PRODUCAO_BASE_URL=
 NFSE_API_PRODUCAO_EMIT_PATH=/nfse
 NFSE_API_PRODUCAO_STATUS_PATH_TEMPLATE=/nfse/{id}
+NFSE_API_TIMEOUT_MS=30000
 ```
+
+`NFSE_API_TIMEOUT_MS` é opcional e define o timeout das chamadas à SEFIN em
+milissegundos (padrão `30000`).
 
 O serviço exige HTTPS e mTLS. Configure a URL de produção somente após confirmar
 o endpoint, a versão do leiaute e as rotas na documentação oficial vigente. O
