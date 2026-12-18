@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
-import { Colors } from '@/constants/theme';
+import { Colors, Palette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 
 const queryClient = new QueryClient();
@@ -31,6 +32,7 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <QueryClientProvider client={queryClient}>
+        <StatusBar style="dark" />
         <Navigation />
       </QueryClientProvider>
     </AuthProvider>
@@ -54,9 +56,10 @@ function Navigation() {
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.text,
+        headerTintColor: Palette.indigo,
+        headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.background },
-        headerTitleStyle: { color: colors.text },
+        headerTitleStyle: { color: colors.text, fontWeight: '800', fontSize: 17 },
       }}
     />
   );

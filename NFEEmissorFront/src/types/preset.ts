@@ -31,7 +31,20 @@ export type ProductPreset = {
   unidade: string;
 };
 
+export type ServicePreset = {
+  id: string;
+  name: string;
+  descricao: string;
+  itemListaServico: string;
+  codigoTributacaoMunicipio: string;
+  localPrestacao: string;
+  aliquotaIss: string;
+  issRetido: boolean;
+  informacoesAdicionais: string;
+};
+
 export type PresetCatalog = {
+  services: ServicePreset[];
   notes: NotePreset[];
   recipients: RecipientPreset[];
   products: ProductPreset[];

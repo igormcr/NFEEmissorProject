@@ -1,19 +1,16 @@
 import * as DocumentPicker from 'expo-document-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { Badge } from '@/components/ui/badge';
+import { ActionPill, AppButton } from '@/components/ui/button';
+import { PageHero } from '@/components/ui/page-hero';
+import { Screen } from '@/components/ui/screen';
+import { Card, SectionHeader } from '@/components/ui/surface';
+import { TextField } from '@/components/ui/text-field';
+import { Palette } from '@/constants/theme';
 import { localCertificates, getLocalCertificateBlob } from '@/lib/certificate-catalog';
 import { clearCertificateInfo, loadCertificateInfo, saveCertificateInfo } from '@/lib/certificate-storage';
 import { associateCertificateClient, createClient, listClients, uploadCertificate } from '@/lib/nfe-api';
@@ -128,23 +125,30 @@ export default function CertificadoScreen() {
             <View style={styles.associationBox}>
                 <Text style={styles.associationLabel}>Cliente deste certificado</Text>
                 <View style={styles.clientList}>
-                    {clients.map((client) => (
-                        <Pressable
-                            key={client.id}
-                            onPress={() => setCertificateClientSelections((current) => ({ ...current, [certificate.id]: client.id }))}
-                            style={[styles.clientOption, client.id === selected && styles.clientOptionSelected]}>
-                            <Text style={styles.clientOptionText}>{client.legalName} - {client.cnpj}</Text>
-                        </Pressable>
-                    ))}
+                    {clients.map((client) => {
+                        const isSelected = client.id === selected;
+                        return (
+                            <Pressable
+                                key={client.id}
+                                onPress={() => setCertificateClientSelections((current) => ({ ...current, [certificate.id]: client.id }))}
+                                style={[styles.clientOption, isSelected && styles.clientOptionSelected]}>
+                                <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                                    {isSelected && <View style={styles.radioDot} />}
+                                </View>
+                                <Text style={[styles.clientOptionText, isSelected && styles.clientOptionTextSelected]}>
+                                    {client.legalName} - {client.cnpj}
+                                </Text>
+                            </Pressable>
+                        );
+                    })}
                 </View>
-                <Pressable
+                <AppButton
+                    label={associatingId === certificate.id ? 'Associando...' : 'Associar cliente'}
                     onPress={() => void handleAssociateClient(certificate)}
-                    disabled={associatingId === certificate.id}
-                    style={[styles.primaryButton, associatingId === certificate.id && styles.disabled]}>
-                    <Text style={styles.primaryButtonText}>
-                        {associatingId === certificate.id ? 'Associando...' : 'Associar cliente'}
-                    </Text>
-                </Pressable>
+                    loading={associatingId === certificate.id}
+                    icon="🔗"
+                    gradient={['#F59E0B', '#F97316', '#F43F5E']}
+                />
             </View>
         );
     };
@@ -224,86 +228,143 @@ export default function CertificadoScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <Screen>
             <Stack.Screen options={{ title: 'Certificados' }} />
-            <ScrollView contentContainerStyle={styles.container}>
-                <ThemedText type="title">Certificados</ThemedText>
-                <Text style={styles.description}>
-                    Selecione um certificado da pasta local, informe a senha e salve individualmente.
-                </Text>
 
-                <View style={styles.sectionHeader}>
-                    <Text style={styles.label}>Cliente do certificado</Text>
-                    <Pressable onPress={() => setShowClientForm((current) => !current)}>
-                        <Text style={styles.linkText}>{showClientForm ? 'Fechar' : '+ Cadastrar cliente'}</Text>
-                    </Pressable>
-                </View>
+            <PageHero
+                eyebrow="Segurança"
+                title="Certificados"
+                subtitle="Selecione um certificado da pasta local, informe a senha e salve individualmente."
+                icon="🔐"
+                colors={['#F59E0B', '#F97316', '#F43F5E']}
+            />
+
+            <Card>
+                <SectionHeader
+                    icon="🏢"
+                    title="Cliente do certificado"
+                    subtitle="Cadastre ou selecione o cliente que usará o certificado."
+                    color={Palette.orange}
+                    softColor={Palette.orangeSoft}
+                    action={
+                        <ActionPill
+                            label={showClientForm ? 'Fechar' : '+ Cadastrar'}
+                            color={Palette.orange}
+                            softColor={Palette.orangeSoft}
+                            onPress={() => setShowClientForm((current) => !current)}
+                        />
+                    }
+                />
 
                 {showClientForm && (
                     <View style={styles.clientForm}>
-                        <TextInput
+                        <TextField
+                            label="Razão social"
                             value={clientName}
                             onChangeText={setClientName}
-                            placeholder="Razão social"
-                            style={styles.input}
+                            placeholder="Nome empresarial"
                         />
-                        <TextInput
+                        <TextField
+                            label="CNPJ"
                             value={clientCnpj}
                             onChangeText={setClientCnpj}
-                            placeholder="CNPJ"
+                            placeholder="Somente números"
                             keyboardType="numeric"
-                            style={styles.input}
                         />
-                        <Pressable
+                        <AppButton
+                            label={creatingClient ? 'Cadastrando...' : 'Cadastrar e selecionar cliente'}
                             onPress={() => void handleCreateClient()}
-                            disabled={creatingClient}
-                            style={[styles.primaryButton, creatingClient && styles.disabled]}>
-                            <Text style={styles.primaryButtonText}>
-                                {creatingClient ? 'Cadastrando...' : 'Cadastrar e selecionar cliente'}
-                            </Text>
-                        </Pressable>
+                            loading={creatingClient}
+                            icon="✨"
+                            gradient={['#F59E0B', '#F97316', '#F43F5E']}
+                        />
                     </View>
                 )}
 
                 <View style={styles.clientList}>
-                    {clients.map((client) => (
-                        <Pressable
-                            key={client.id}
-                            onPress={() => setSelectedClientId(client.id)}
-                            style={[styles.clientOption, client.id === selectedClientId && styles.clientOptionSelected]}>
-                            <Text style={styles.clientOptionText}>{client.legalName} - {client.cnpj}</Text>
-                        </Pressable>
-                    ))}
-                    {!clients.length && (
-                        <Text style={styles.emptyText}>Nenhum cliente cadastrado. Cadastre um cliente para associar o certificado.</Text>
-                    )}
-                </View>
-
-                <View style={styles.section}>
-                    <Text style={styles.label}>Outro certificado A1</Text>
-                    <Pressable onPress={handlePickFile} style={styles.secondaryButton}>
-                        <Text style={styles.secondaryButtonText}>
-                            {selectedFile ? selectedFile.name : 'Selecionar arquivo .PFX ou .P12'}
-                        </Text>
-                    </Pressable>
-                    {selectedFile && (
-                        <>
-                            <TextInput
-                                value={selectedFilePassword}
-                                onChangeText={setSelectedFilePassword}
-                                placeholder="Senha do certificado"
-                                secureTextEntry
-                                style={styles.input}
-                            />
-                            <Pressable onPress={handleSaveSelectedFile} style={styles.primaryButton}>
-                                <Text style={styles.primaryButtonText}>Salvar arquivo selecionado</Text>
+                    {clients.map((client) => {
+                        const isSelected = client.id === selectedClientId;
+                        return (
+                            <Pressable
+                                key={client.id}
+                                onPress={() => setSelectedClientId(client.id)}
+                                style={[styles.clientOption, isSelected && styles.clientOptionSelected]}>
+                                <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                                    {isSelected && <View style={styles.radioDot} />}
+                                </View>
+                                <Text style={[styles.clientOptionText, isSelected && styles.clientOptionTextSelected]}>
+                                    {client.legalName} - {client.cnpj}
+                                </Text>
                             </Pressable>
-                        </>
+                        );
+                    })}
+                    {!clients.length && (
+                        <View style={styles.emptyInline}>
+                            <Text style={styles.emptyInlineText}>
+                                📭 Nenhum cliente cadastrado. Cadastre um cliente para associar o certificado.
+                            </Text>
+                        </View>
                     )}
                 </View>
+            </Card>
+
+            <Card>
+                <SectionHeader
+                    icon="📎"
+                    title="Outro certificado A1"
+                    subtitle="Envie um arquivo .PFX ou .P12 do seu computador."
+                    color={Palette.rose}
+                    softColor={Palette.roseSoft}
+                />
+                <Pressable
+                    onPress={handlePickFile}
+                    style={({ pressed }) => [
+                        styles.filePicker,
+                        !!selectedFile && styles.filePickerSelected,
+                        pressed && styles.pressed,
+                    ]}>
+                    <Text style={styles.filePickerIcon}>📄</Text>
+                    <View style={styles.filePickerCopy}>
+                        <Text style={styles.filePickerLabel}>
+                            {selectedFile ? 'Arquivo selecionado' : 'Selecionar certificado'}
+                        </Text>
+                        <Text style={styles.filePickerValue} numberOfLines={1}>
+                            {selectedFile ? selectedFile.name : '.PFX ou .P12'}
+                        </Text>
+                    </View>
+                </Pressable>
+
+                {selectedFile && (
+                    <>
+                        <TextField
+                            label="Senha do certificado"
+                            value={selectedFilePassword}
+                            onChangeText={setSelectedFilePassword}
+                            placeholder="Digite a senha do arquivo"
+                            secureTextEntry
+                        />
+                        <AppButton
+                            label="Salvar arquivo selecionado"
+                            onPress={() => void handleSaveSelectedFile()}
+                            loading={loadingId === selectedFile.name}
+                            icon="💾"
+                            gradient={['#F59E0B', '#F97316', '#F43F5E']}
+                        />
+                    </>
+                )}
+            </Card>
+
+            <Card>
+                <SectionHeader
+                    icon="🗂️"
+                    title="Certificados disponíveis"
+                    subtitle="Gerencie os certificados locais e os já enviados."
+                    color={Palette.amber}
+                    softColor={Palette.amberSoft}
+                    action={<Badge label={String(localCertificates.length + certificates.filter((certificate) => !certificate.localFileName).length)} tone="warning" />}
+                />
 
                 <View style={styles.list}>
-                    <Text style={styles.listTitle}>Certificados disponíveis</Text>
                     {localCertificates.map((localCertificate) => {
                         const configured = certificates.find((certificate) => certificate.localFileName === localCertificate.name);
                         const editing = editingId === localCertificate.name;
@@ -313,122 +374,303 @@ export default function CertificadoScreen() {
                             <View key={localCertificate.name} style={styles.card}>
                                 <View style={styles.cardHeader}>
                                     <View style={styles.cardTitleContainer}>
-                                        <Text style={styles.cardTitle}>{localCertificate.name}</Text>
-                                        <Text style={styles.cardStatus}>
-                                            {configured ? `Status: ${configured.status}` : 'Ainda não configurado'}
-                                        </Text>
+                                        <View style={styles.certIconTile}>
+                                            <Text style={styles.certIcon}>📜</Text>
+                                        </View>
+                                        <View style={styles.cardTitleCopy}>
+                                            <Text style={styles.cardTitle}>{localCertificate.name}</Text>
+                                            <Badge
+                                                label={configured ? `Status: ${configured.status}` : 'Ainda não configurado'}
+                                                tone={configured ? (configured.status === 'active' ? 'success' : 'info') : 'warning'}
+                                            />
+                                        </View>
                                     </View>
-                                    <Pressable onPress={() => setEditingId(editing ? null : localCertificate.name)}>
-                                        <Text style={styles.editText}>{editing ? 'Fechar' : 'Editar'}</Text>
-                                    </Pressable>
+                                    <ActionPill
+                                        label={editing ? 'Fechar' : 'Editar'}
+                                        icon={editing ? '✕' : '✏️'}
+                                        color={Palette.indigo}
+                                        softColor={Palette.indigoSoft}
+                                        onPress={() => setEditingId(editing ? null : localCertificate.name)}
+                                    />
                                 </View>
+
                                 {configured && (() => {
                                     const client = clients.find((item) => item.id === configured.clientId);
                                     const clientName = configured.clientName ?? client?.legalName;
                                     const clientCnpj = configured.clientCnpj ?? client?.cnpj;
                                     return (
-                                        <Text style={styles.cardClient}>
-                                            Cliente: {clientName ?? 'Não identificado'}
-                                            {clientCnpj ? ` (${clientCnpj})` : ''}
-                                        </Text>
+                                        <View style={styles.infoBox}>
+                                            <Text style={styles.cardClient}>
+                                                Cliente: {clientName ?? 'Não identificado'}
+                                                {clientCnpj ? ` (${clientCnpj})` : ''}
+                                            </Text>
+                                            <Text style={styles.cardDetails}>
+                                                Validade: {new Date(configured.expiresAt).toLocaleDateString()}
+                                            </Text>
+                                        </View>
                                     );
                                 })()}
-                                {configured && (
-                                    <Text style={styles.cardDetails}>
-                                        Validade: {new Date(configured.expiresAt).toLocaleDateString()}
-                                    </Text>
-                                )}
+
                                 {configured && renderClientSelector(configured)}
+
                                 {editing && (
                                     <View style={styles.editor}>
-                                        <TextInput
+                                        <TextField
+                                            label="Senha do certificado"
                                             value={passwords[localCertificate.name] ?? ''}
                                             onChangeText={(value) =>
                                                 setPasswords((current) => ({ ...current, [localCertificate.name]: value }))
                                             }
-                                            placeholder="Senha do certificado"
+                                            placeholder="Digite a senha do arquivo"
                                             secureTextEntry
-                                            style={styles.input}
                                         />
-                                        <Pressable
+                                        <AppButton
+                                            label={loading ? 'Salvando...' : configured ? 'Atualizar certificado' : 'Salvar certificado'}
                                             onPress={() => void handleSaveLocal(localCertificate)}
-                                            disabled={loading}
-                                            style={[styles.primaryButton, loading && styles.disabled]}
-                                        >
-                                            <Text style={styles.primaryButtonText}>
-                                                {loading ? 'Salvando...' : configured ? 'Atualizar certificado' : 'Salvar certificado'}
-                                            </Text>
-                                        </Pressable>
+                                            loading={loading}
+                                            icon="💾"
+                                            gradient={['#F59E0B', '#F97316', '#F43F5E']}
+                                        />
                                     </View>
                                 )}
                             </View>
                         );
                     })}
+
                     {certificates
                         .filter((certificate) => !certificate.localFileName)
                         .map((certificate) => (
                             <View key={certificate.id} style={styles.card}>
-                                <Text style={styles.cardTitle}>{certificate.subject ?? 'Certificado personalizado'}</Text>
-                                <Text style={styles.cardClient}>
-                                    Cliente: {certificate.clientName ?? 'Não identificado'}
-                                    {certificate.clientCnpj ? ` (${certificate.clientCnpj})` : ''}
-                                </Text>
-                                <Text style={styles.cardStatus}>Status: {certificate.status}</Text>
-                                <Text style={styles.cardDetails}>
-                                    Validade: {new Date(certificate.expiresAt).toLocaleDateString()}
-                                </Text>
+                                <View style={styles.cardHeader}>
+                                    <View style={styles.cardTitleContainer}>
+                                        <LinearGradient colors={['#F59E0B', '#F43F5E']} style={styles.certIconTile}>
+                                            <Text style={styles.certIcon}>🔐</Text>
+                                        </LinearGradient>
+                                        <View style={styles.cardTitleCopy}>
+                                            <Text style={styles.cardTitle}>{certificate.subject ?? 'Certificado personalizado'}</Text>
+                                            <Badge label={`Status: ${certificate.status}`} tone="success" />
+                                        </View>
+                                    </View>
+                                </View>
+                                <View style={styles.infoBox}>
+                                    <Text style={styles.cardClient}>
+                                        Cliente: {certificate.clientName ?? 'Não identificado'}
+                                        {certificate.clientCnpj ? ` (${certificate.clientCnpj})` : ''}
+                                    </Text>
+                                    <Text style={styles.cardDetails}>
+                                        Validade: {new Date(certificate.expiresAt).toLocaleDateString()}
+                                    </Text>
+                                </View>
                                 {renderClientSelector(certificate)}
                             </View>
                         ))}
                 </View>
+            </Card>
 
-                {errorMessage && (
-                    <View style={styles.error}>
-                        <Text style={styles.errorText}>{errorMessage}</Text>
-                    </View>
-                )}
+            {errorMessage && (
+                <View style={styles.error}>
+                    <Text style={styles.errorText}>⚠️ {errorMessage}</Text>
+                </View>
+            )}
 
-                <Pressable onPress={handleClear} style={styles.secondaryButton}>
-                    <Text style={styles.secondaryButtonText}>Limpar certificados salvos</Text>
-                </Pressable>
-            </ScrollView>
-        </SafeAreaView>
+            <AppButton
+                label="Limpar certificados salvos"
+                variant="danger"
+                icon="🧹"
+                onPress={handleClear}
+            />
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: Colors.light.background },
-    container: { padding: 24, gap: 18 },
-    description: { color: Colors.light.text, opacity: 0.8 },
-    section: { gap: 10 },
-    sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-    label: { fontSize: 14, fontWeight: '700', color: Colors.light.text },
-    linkText: { color: '#0b3d91', fontWeight: '700' },
-    clientForm: { gap: 10, padding: 14, borderRadius: 10, backgroundColor: '#eef3ff' },
-    list: { gap: 12 },
-    listTitle: { fontSize: 18, fontWeight: '700', color: Colors.light.text },
-    card: { padding: 14, borderRadius: 10, backgroundColor: '#fff', gap: 8 },
-    cardHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-    cardTitleContainer: { flex: 1, gap: 4 },
-    cardTitle: { fontWeight: '700', color: Colors.light.text },
-    cardStatus: { color: '#52627a' },
-    cardDetails: { color: Colors.light.text },
-    cardClient: { color: '#0b3d91', fontWeight: '700' },
-    associationBox: { gap: 10, padding: 12, borderRadius: 10, backgroundColor: '#f5f7fb' },
-    associationLabel: { fontSize: 13, fontWeight: '700', color: Colors.light.text },
-    clientList: { gap: 8 },
-    clientOption: { borderWidth: 1, borderColor: '#d7dce5', borderRadius: 10, padding: 12, backgroundColor: '#fff' },
-    clientOptionSelected: { borderColor: '#0b3d91', backgroundColor: '#eef3ff' },
-    clientOptionText: { color: Colors.light.text },
-    emptyText: { color: '#9a6700' },
-    editText: { color: '#0b3d91', fontWeight: '700' },
-    editor: { gap: 10, marginTop: 6 },
-    input: { borderWidth: 1, borderColor: '#d7dce5', borderRadius: 10, padding: 12, backgroundColor: '#fff', color: Colors.light.text },
-    primaryButton: { backgroundColor: '#0b3d91', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
-    primaryButtonText: { color: '#fff', fontWeight: '700' },
-    secondaryButton: { backgroundColor: '#eef3ff', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
-    secondaryButtonText: { color: Colors.light.text, fontWeight: '700' },
-    error: { padding: 14, borderRadius: 10, backgroundColor: '#ffe8e8' },
-    errorText: { color: '#a40000' },
-    disabled: { opacity: 0.6 },
+    pressed: {
+        opacity: 0.86,
+        transform: [{ scale: 0.99 }],
+    },
+    clientForm: {
+        gap: 12,
+        padding: 14,
+        borderRadius: 18,
+        backgroundColor: Palette.orangeSoft,
+        borderWidth: 1,
+        borderColor: '#FFE0BF',
+    },
+    list: {
+        gap: 12,
+    },
+    card: {
+        padding: 14,
+        borderRadius: 18,
+        backgroundColor: Palette.surfaceMuted,
+        borderWidth: 1,
+        borderColor: Palette.border,
+        gap: 12,
+    },
+    cardHeader: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        justifyContent: 'space-between',
+        gap: 12,
+    },
+    cardTitleContainer: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    cardTitleCopy: {
+        flex: 1,
+        gap: 5,
+    },
+    certIconTile: {
+        width: 40,
+        height: 40,
+        borderRadius: 13,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: Palette.amberSoft,
+    },
+    certIcon: {
+        fontSize: 19,
+        lineHeight: 25,
+    },
+    cardTitle: {
+        color: Palette.ink,
+        fontSize: 15,
+        fontWeight: '800',
+    },
+    infoBox: {
+        gap: 3,
+        backgroundColor: Palette.surface,
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        paddingVertical: 9,
+        borderWidth: 1,
+        borderColor: Palette.border,
+    },
+    cardClient: {
+        color: Palette.indigo,
+        fontSize: 13,
+        fontWeight: '800',
+    },
+    cardDetails: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+    },
+    associationBox: {
+        gap: 10,
+        padding: 12,
+        borderRadius: 16,
+        backgroundColor: Palette.surface,
+        borderWidth: 1,
+        borderColor: Palette.border,
+    },
+    associationLabel: {
+        fontSize: 13,
+        fontWeight: '800',
+        color: Palette.ink,
+    },
+    clientList: {
+        gap: 8,
+    },
+    clientOption: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        borderWidth: 1.5,
+        borderColor: Palette.border,
+        borderRadius: 14,
+        padding: 12,
+        backgroundColor: Palette.surface,
+    },
+    clientOptionSelected: {
+        borderColor: Palette.orange,
+        backgroundColor: Palette.orangeSoft,
+    },
+    radio: {
+        width: 18,
+        height: 18,
+        borderRadius: 999,
+        borderWidth: 2,
+        borderColor: Palette.borderStrong,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    radioSelected: {
+        borderColor: Palette.orange,
+    },
+    radioDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 999,
+        backgroundColor: Palette.orange,
+    },
+    clientOptionText: {
+        flex: 1,
+        color: Palette.ink,
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    clientOptionTextSelected: {
+        fontWeight: '800',
+    },
+    emptyInline: {
+        backgroundColor: Palette.surfaceMuted,
+        borderRadius: 14,
+        padding: 14,
+    },
+    emptyInlineText: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        lineHeight: 19,
+    },
+    filePicker: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.borderStrong,
+        borderWidth: 1.5,
+        borderStyle: 'dashed',
+        borderRadius: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+    },
+    filePickerSelected: {
+        backgroundColor: Palette.roseSoft,
+        borderColor: Palette.rose,
+        borderStyle: 'solid',
+    },
+    filePickerIcon: {
+        fontSize: 20,
+    },
+    filePickerCopy: {
+        flex: 1,
+        gap: 2,
+    },
+    filePickerLabel: {
+        color: Palette.ink,
+        fontSize: 13,
+        fontWeight: '800',
+    },
+    filePickerValue: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+    },
+    editor: {
+        gap: 12,
+    },
+    error: {
+        padding: 14,
+        borderRadius: 16,
+        backgroundColor: Palette.dangerSoft,
+        borderWidth: 1,
+        borderColor: '#FFD1D1',
+    },
+    errorText: {
+        color: Palette.danger,
+        fontSize: 13,
+        fontWeight: '600',
+    },
 });

@@ -1,18 +1,14 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import {
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { AppButton } from '@/components/ui/button';
+import { PageHero } from '@/components/ui/page-hero';
+import { ResultPanel } from '@/components/ui/result-panel';
+import { Screen } from '@/components/ui/screen';
+import { Card, SectionHeader } from '@/components/ui/surface';
+import { TextField } from '@/components/ui/text-field';
+import { Palette } from '@/constants/theme';
 import { getNfeStatus } from '@/lib/nfe-api';
 
 export default function NfeStatusScreen() {
@@ -40,77 +36,43 @@ export default function NfeStatusScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <Screen>
             <Stack.Screen options={{ title: 'Status da operação' }} />
-            <ScrollView contentContainerStyle={styles.container}>
-                <ThemedText type="title">Status da operação</ThemedText>
 
-                <View style={styles.field}>
-                    <Text style={styles.label}>Correlation ID</Text>
-                    <TextInput value={correlationId} onChangeText={setCorrelationId} style={styles.input} placeholder="ID recebido ao emitir" />
-                </View>
+            <PageHero
+                eyebrow="Monitoramento"
+                title="Status da operação"
+                subtitle="Acompanhe o processamento de uma emissão usando o correlation ID."
+                icon="📡"
+                colors={['#0D9488', '#14B8A6', '#10B981']}
+            />
 
-                <Pressable onPress={handleStatus} style={[styles.primaryButton, loading && styles.disabled]}>
-                    <Text style={styles.primaryButtonText}>{loading ? 'Consultando...' : 'Consultar status'}</Text>
-                </Pressable>
+            <Card>
+                <SectionHeader
+                    icon="🆔"
+                    title="Identificador da operação"
+                    subtitle="Use o ID retornado no momento da emissão."
+                    color={Palette.teal}
+                    softColor={Palette.tealSoft}
+                />
+                <TextField
+                    label="Correlation ID"
+                    required
+                    value={correlationId}
+                    onChangeText={setCorrelationId}
+                    placeholder="ID recebido ao emitir"
+                    autoCapitalize="none"
+                />
+                <AppButton
+                    label={loading ? 'Consultando...' : 'Consultar status'}
+                    onPress={handleStatus}
+                    loading={loading}
+                    icon="📡"
+                    gradient={['#0D9488', '#14B8A6', '#10B981']}
+                />
+            </Card>
 
-                {result ? (
-                    <View style={styles.resultBox}>
-                        <ThemedText type="smallBold">Resultado</ThemedText>
-                        <Text style={styles.resultText}>{result}</Text>
-                    </View>
-                ) : null}
-            </ScrollView>
-        </SafeAreaView>
+            {result ? <ResultPanel title="Resultado do status" content={result} icon="📡" /> : null}
+        </Screen>
     );
 }
-
-const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: Colors.light.background,
-    },
-    container: {
-        padding: 24,
-        gap: 18,
-    },
-    field: {
-        gap: 8,
-    },
-    label: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: Colors.light.text,
-    },
-    input: {
-        borderWidth: 1,
-        borderColor: '#d7dce5',
-        borderRadius: 10,
-        padding: 12,
-        backgroundColor: '#fff',
-        color: Colors.light.text,
-    },
-    primaryButton: {
-        backgroundColor: '#0b3d91',
-        borderRadius: 10,
-        paddingVertical: 14,
-        alignItems: 'center',
-    },
-    primaryButtonText: {
-        color: '#fff',
-        fontWeight: '700',
-    },
-    disabled: {
-        opacity: 0.7,
-    },
-    resultBox: {
-        backgroundColor: '#eef3ff',
-        borderRadius: 12,
-        padding: 16,
-        gap: 8,
-    },
-    resultText: {
-        fontSize: 12,
-        color: Colors.light.text,
-    },
-});

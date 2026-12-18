@@ -1,18 +1,14 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import {
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, StyleSheet, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { AppButton } from '@/components/ui/button';
+import { PageHero } from '@/components/ui/page-hero';
+import { ResultPanel } from '@/components/ui/result-panel';
+import { Screen } from '@/components/ui/screen';
+import { Card, SectionHeader } from '@/components/ui/surface';
+import { TextField } from '@/components/ui/text-field';
+import { Palette } from '@/constants/theme';
 import { consultarNfe } from '@/lib/nfe-api';
 
 export default function ConsultarScreen() {
@@ -42,87 +38,73 @@ export default function ConsultarScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <Screen>
             <Stack.Screen options={{ title: 'Consultar NFe' }} />
-            <ScrollView contentContainerStyle={styles.container}>
-                <ThemedText type="title">Consultar NFe</ThemedText>
 
-                <View style={styles.field}>
-                    <Text style={styles.label}>Chave da NFe</Text>
-                    <TextInput value={chave} onChangeText={setChave} style={styles.input} placeholder="Chave da nota" />
+            <PageHero
+                eyebrow="Consulta"
+                title="Consultar NFe"
+                subtitle="Informe a chave de acesso, a UF e o ambiente para consultar a nota."
+                icon="🔍"
+                colors={['#0EA5E9', '#3B82F6', '#4F46E5']}
+            />
+
+            <Card>
+                <SectionHeader
+                    icon="🔎"
+                    title="Dados da consulta"
+                    subtitle="A chave de acesso identifica a nota na SEFAZ."
+                    color={Palette.sky}
+                    softColor={Palette.skySoft}
+                />
+
+                <TextField
+                    label="Chave da NFe"
+                    required
+                    value={chave}
+                    onChangeText={setChave}
+                    placeholder="Digite a chave da nota"
+                    autoCapitalize="none"
+                />
+
+                <View style={styles.row}>
+                    <TextField
+                        label="UF"
+                        value={uf}
+                        onChangeText={setUf}
+                        placeholder="SP"
+                        maxLength={2}
+                        autoCapitalize="characters"
+                    />
+                    <TextField
+                        label="Ambiente"
+                        value={ambiente}
+                        onChangeText={setAmbiente}
+                        placeholder="1"
+                        maxLength={1}
+                        keyboardType="numeric"
+                        hint="1 = Produção · 2 = Homologação"
+                    />
                 </View>
 
-                <View style={styles.field}>
-                    <Text style={styles.label}>UF</Text>
-                    <TextInput value={uf} onChangeText={setUf} style={styles.input} placeholder="SP" maxLength={2} />
-                </View>
+                <AppButton
+                    label={loading ? 'Consultando...' : 'Consultar'}
+                    onPress={handleConsultar}
+                    loading={loading}
+                    icon="🔎"
+                    gradient={['#0EA5E9', '#3B82F6', '#4F46E5']}
+                />
+            </Card>
 
-                <View style={styles.field}>
-                    <Text style={styles.label}>Ambiente</Text>
-                    <TextInput value={ambiente} onChangeText={setAmbiente} style={styles.input} placeholder="1" maxLength={1} />
-                </View>
-
-                <Pressable onPress={handleConsultar} style={[styles.primaryButton, loading && styles.disabled]}>
-                    <Text style={styles.primaryButtonText}>{loading ? 'Consultando...' : 'Consultar'}</Text>
-                </Pressable>
-
-                {result ? (
-                    <View style={styles.resultBox}>
-                        <ThemedText type="smallBold">Resultado</ThemedText>
-                        <Text style={styles.resultText}>{result}</Text>
-                    </View>
-                ) : null}
-            </ScrollView>
-        </SafeAreaView>
+            {result ? <ResultPanel title="Resultado da consulta" content={result} icon="🔍" /> : null}
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: Colors.light.background,
-    },
-    container: {
-        padding: 24,
-        gap: 18,
-    },
-    field: {
-        gap: 8,
-    },
-    label: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: Colors.light.text,
-    },
-    input: {
-        borderWidth: 1,
-        borderColor: '#d7dce5',
-        borderRadius: 10,
-        padding: 12,
-        backgroundColor: '#fff',
-        color: Colors.light.text,
-    },
-    primaryButton: {
-        backgroundColor: '#0b3d91',
-        borderRadius: 10,
-        paddingVertical: 14,
-        alignItems: 'center',
-    },
-    primaryButtonText: {
-        color: '#fff',
-        fontWeight: '700',
-    },
-    disabled: {
-        opacity: 0.7,
-    },
-    resultBox: {
-        backgroundColor: '#eef3ff',
-        borderRadius: 12,
-        padding: 16,
-        gap: 8,
-    },
-    resultText: {
-        fontSize: 12,
-        color: Colors.light.text,
+    row: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
     },
 });

@@ -1,19 +1,17 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import {
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { AppButton } from '@/components/ui/button';
+import { PageHero } from '@/components/ui/page-hero';
+import { ResultPanel } from '@/components/ui/result-panel';
+import { Screen } from '@/components/ui/screen';
+import { Card, SectionHeader } from '@/components/ui/surface';
+import { TextField } from '@/components/ui/text-field';
+import { Palette } from '@/constants/theme';
 import { cancelarNfe, enviarCartaCorrecao, inutilizarNfe } from '@/lib/nfe-api';
+
+type ActionKey = 'cancelar' | 'cce' | 'inutilizar';
 
 const initialData = {
     ambiente: '1',
@@ -30,11 +28,55 @@ const initialData = {
     numeroFinal: '1',
 };
 
+const actionOptions: {
+    key: ActionKey;
+    label: string;
+    icon: string;
+    color: string;
+    soft: string;
+    title: string;
+    subtitle: string;
+    gradient: readonly [string, string, ...string[]];
+}[] = [
+    {
+        key: 'cancelar',
+        label: 'Cancelar',
+        icon: '🚫',
+        color: Palette.rose,
+        soft: Palette.roseSoft,
+        title: 'Cancelar NFe',
+        subtitle: 'Cancele uma nota autorizada informando protocolo e justificativa.',
+        gradient: ['#F43F5E', '#FB7185', '#F97316'],
+    },
+    {
+        key: 'cce',
+        label: 'Carta de correção',
+        icon: '✏️',
+        color: Palette.sky,
+        soft: Palette.skySoft,
+        title: 'Carta de correção',
+        subtitle: 'Envie uma correção para dados que não alteram valores fiscais.',
+        gradient: ['#0EA5E9', '#3B82F6', '#6366F1'],
+    },
+    {
+        key: 'inutilizar',
+        label: 'Inutilizar',
+        icon: '🗑️',
+        color: Palette.amber,
+        soft: Palette.amberSoft,
+        title: 'Inutilizar numeração',
+        subtitle: 'Inutilize uma faixa de números que não será utilizada.',
+        gradient: ['#F59E0B', '#F97316', '#F43F5E'],
+    },
+];
+
 export default function AcoesScreen() {
-    const [selectedAction, setSelectedAction] = useState<'cancelar' | 'cce' | 'inutilizar'>('cancelar');
+    const [selectedAction, setSelectedAction] = useState<ActionKey>('cancelar');
     const [data, setData] = useState(initialData);
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState<string | null>(null);
+
+    const activeOption = actionOptions.find((option) => option.key === selectedAction) ?? actionOptions[0];
 
     const updateField = (field: string, value: string) => {
         setData((current) => ({ ...current, [field]: value }));
@@ -92,188 +134,208 @@ export default function AcoesScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <Screen>
             <Stack.Screen options={{ title: 'Ações NFe' }} />
-            <ScrollView contentContainerStyle={styles.container}>
-                <ThemedText type="title">Ações NFe</ThemedText>
 
-                <View style={styles.segmented}>
-                    {['cancelar', 'cce', 'inutilizar'].map((action) => (
+            <PageHero
+                eyebrow="Operações fiscais"
+                title="Ações NFe"
+                subtitle="Cancele, envie carta de correção ou inutilize numeração de notas."
+                icon="🛠️"
+                colors={['#F43F5E', '#FB7185', '#F97316']}
+            />
+
+            <View style={styles.segmented}>
+                {actionOptions.map((option) => {
+                    const selected = selectedAction === option.key;
+                    return (
                         <Pressable
-                            key={action}
-                            onPress={() => setSelectedAction(action as 'cancelar' | 'cce' | 'inutilizar')}
-                            style={[styles.segmentButton, selectedAction === action && styles.segmentButtonSelected]}>
-                            <Text style={styles.segmentText}>{action}</Text>
+                            key={option.key}
+                            onPress={() => setSelectedAction(option.key)}
+                            style={({ pressed }) => [
+                                styles.segmentButton,
+                                selected
+                                    ? { backgroundColor: option.color, borderColor: option.color }
+                                    : { backgroundColor: Palette.surface, borderColor: Palette.border },
+                                pressed && styles.pressed,
+                            ]}>
+                            <Text style={styles.segmentIcon}>{option.icon}</Text>
+                            <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
+                                {option.label}
+                            </Text>
                         </Pressable>
-                    ))}
-                </View>
+                    );
+                })}
+            </View>
+
+            <Card>
+                <SectionHeader
+                    icon={activeOption.icon}
+                    title={activeOption.title}
+                    subtitle={activeOption.subtitle}
+                    color={activeOption.color}
+                    softColor={activeOption.soft}
+                />
 
                 <View style={styles.fieldRow}>
-                    <View style={styles.half}>
-                        <Text style={styles.label}>Ambiente</Text>
-                        <TextInput value={data.ambiente} onChangeText={(value) => updateField('ambiente', value)} style={styles.input} />
-                    </View>
-                    <View style={styles.half}>
-                        <Text style={styles.label}>UF</Text>
-                        <TextInput value={data.uf} onChangeText={(value) => updateField('uf', value)} style={styles.input} maxLength={2} />
-                    </View>
+                    <TextField
+                        label="Ambiente"
+                        value={data.ambiente}
+                        onChangeText={(value) => updateField('ambiente', value)}
+                        hint="1 = Produção · 2 = Homologação"
+                    />
+                    <TextField
+                        label="UF"
+                        value={data.uf}
+                        onChangeText={(value) => updateField('uf', value)}
+                        maxLength={2}
+                        autoCapitalize="characters"
+                    />
                 </View>
 
-                <View style={styles.field}>
-                    <Text style={styles.label}>CNPJ emitente</Text>
-                    <TextInput value={data.cnpjEmitente} onChangeText={(value) => updateField('cnpjEmitente', value)} style={styles.input} />
-                </View>
+                <TextField
+                    label="CNPJ emitente"
+                    value={data.cnpjEmitente}
+                    onChangeText={(value) => updateField('cnpjEmitente', value)}
+                    placeholder="Somente números"
+                    keyboardType="numeric"
+                />
 
                 {selectedAction !== 'inutilizar' && (
-                    <View style={styles.field}>
-                        <Text style={styles.label}>Chave de acesso</Text>
-                        <TextInput value={data.chaveAcesso} onChangeText={(value) => updateField('chaveAcesso', value)} style={styles.input} />
-                    </View>
+                    <TextField
+                        label="Chave de acesso"
+                        value={data.chaveAcesso}
+                        onChangeText={(value) => updateField('chaveAcesso', value)}
+                        placeholder="Chave da NFe"
+                        autoCapitalize="none"
+                    />
                 )}
 
                 {selectedAction === 'cancelar' && (
                     <>
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Protocolo</Text>
-                            <TextInput value={data.protocoloAutorizacao} onChangeText={(value) => updateField('protocoloAutorizacao', value)} style={styles.input} />
-                        </View>
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Justificativa</Text>
-                            <TextInput value={data.justificativa} onChangeText={(value) => updateField('justificativa', value)} style={styles.input} />
-                        </View>
+                        <TextField
+                            label="Protocolo"
+                            value={data.protocoloAutorizacao}
+                            onChangeText={(value) => updateField('protocoloAutorizacao', value)}
+                            placeholder="Protocolo de autorização"
+                        />
+                        <TextField
+                            label="Justificativa"
+                            value={data.justificativa}
+                            onChangeText={(value) => updateField('justificativa', value)}
+                            placeholder="Motivo do cancelamento"
+                            multiline
+                        />
                     </>
                 )}
 
                 {selectedAction === 'cce' && (
                     <>
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Correção</Text>
-                            <TextInput value={data.correcao} onChangeText={(value) => updateField('correcao', value)} style={styles.input} />
-                        </View>
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Sequência do evento</Text>
-                            <TextInput value={data.sequenciaEvento} onChangeText={(value) => updateField('sequenciaEvento', value)} keyboardType="numeric" style={styles.input} />
-                        </View>
+                        <TextField
+                            label="Correção"
+                            value={data.correcao}
+                            onChangeText={(value) => updateField('correcao', value)}
+                            placeholder="Descreva a correção"
+                            multiline
+                        />
+                        <TextField
+                            label="Sequência do evento"
+                            value={data.sequenciaEvento}
+                            onChangeText={(value) => updateField('sequenciaEvento', value)}
+                            keyboardType="numeric"
+                        />
                     </>
                 )}
 
                 {selectedAction === 'inutilizar' && (
                     <>
                         <View style={styles.fieldRow}>
-                            <View style={styles.half}>
-                                <Text style={styles.label}>Ano</Text>
-                                <TextInput value={data.ano} onChangeText={(value) => updateField('ano', value)} style={styles.input} />
-                            </View>
-                            <View style={styles.half}>
-                                <Text style={styles.label}>Série</Text>
-                                <TextInput value={data.serie} onChangeText={(value) => updateField('serie', value)} style={styles.input} />
-                            </View>
+                            <TextField
+                                label="Ano"
+                                value={data.ano}
+                                onChangeText={(value) => updateField('ano', value)}
+                                keyboardType="numeric"
+                            />
+                            <TextField
+                                label="Série"
+                                value={data.serie}
+                                onChangeText={(value) => updateField('serie', value)}
+                            />
                         </View>
                         <View style={styles.fieldRow}>
-                            <View style={styles.half}>
-                                <Text style={styles.label}>Nº inicial</Text>
-                                <TextInput value={data.numeroInicial} onChangeText={(value) => updateField('numeroInicial', value)} keyboardType="numeric" style={styles.input} />
-                            </View>
-                            <View style={styles.half}>
-                                <Text style={styles.label}>Nº final</Text>
-                                <TextInput value={data.numeroFinal} onChangeText={(value) => updateField('numeroFinal', value)} keyboardType="numeric" style={styles.input} />
-                            </View>
+                            <TextField
+                                label="Nº inicial"
+                                value={data.numeroInicial}
+                                onChangeText={(value) => updateField('numeroInicial', value)}
+                                keyboardType="numeric"
+                            />
+                            <TextField
+                                label="Nº final"
+                                value={data.numeroFinal}
+                                onChangeText={(value) => updateField('numeroFinal', value)}
+                                keyboardType="numeric"
+                            />
                         </View>
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Justificativa</Text>
-                            <TextInput value={data.justificativa} onChangeText={(value) => updateField('justificativa', value)} style={styles.input} />
-                        </View>
+                        <TextField
+                            label="Justificativa"
+                            value={data.justificativa}
+                            onChangeText={(value) => updateField('justificativa', value)}
+                            placeholder="Motivo da inutilização"
+                            multiline
+                        />
                     </>
                 )}
 
-                <Pressable onPress={handleSubmit} style={[styles.primaryButton, loading && styles.disabled]}>
-                    <Text style={styles.primaryButtonText}>{loading ? 'Processando...' : 'Enviar operação'}</Text>
-                </Pressable>
+                <AppButton
+                    label={loading ? 'Processando...' : 'Enviar operação'}
+                    onPress={handleSubmit}
+                    loading={loading}
+                    icon="🚀"
+                    gradient={activeOption.gradient}
+                />
+            </Card>
 
-                {result ? (
-                    <View style={styles.resultBox}>
-                        <ThemedText type="smallBold">Resposta</ThemedText>
-                        <Text style={styles.resultText}>{result}</Text>
-                    </View>
-                ) : null}
-            </ScrollView>
-        </SafeAreaView>
+            {result ? <ResultPanel title="Resposta da operação" content={result} icon="🧾" /> : null}
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: Colors.light.background,
-    },
-    container: {
-        padding: 24,
-        gap: 18,
+    pressed: {
+        opacity: 0.86,
+        transform: [{ scale: 0.99 }],
     },
     segmented: {
         flexDirection: 'row',
-        gap: 8,
         flexWrap: 'wrap',
+        gap: 10,
     },
     segmentButton: {
-        backgroundColor: '#edf3ff',
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 8,
+        flexGrow: 1,
+        flexBasis: 140,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        borderWidth: 1.5,
+        borderRadius: 16,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
     },
-    segmentButtonSelected: {
-        backgroundColor: '#0b3d91',
+    segmentIcon: {
+        fontSize: 16,
     },
     segmentText: {
-        color: Colors.light.text,
-        textTransform: 'capitalize',
-        fontWeight: '700',
+        color: Palette.ink,
+        fontSize: 13,
+        fontWeight: '800',
+    },
+    segmentTextSelected: {
+        color: Palette.white,
     },
     fieldRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         gap: 12,
-    },
-    half: {
-        flex: 1,
-        gap: 8,
-    },
-    field: {
-        gap: 8,
-    },
-    label: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: Colors.light.text,
-    },
-    input: {
-        borderWidth: 1,
-        borderColor: '#d7dce5',
-        borderRadius: 10,
-        padding: 12,
-        backgroundColor: '#fff',
-        color: Colors.light.text,
-    },
-    primaryButton: {
-        backgroundColor: '#0b3d91',
-        borderRadius: 10,
-        paddingVertical: 14,
-        alignItems: 'center',
-    },
-    primaryButtonText: {
-        color: '#fff',
-        fontWeight: '700',
-    },
-    disabled: {
-        opacity: 0.7,
-    },
-    resultBox: {
-        backgroundColor: '#eef3ff',
-        borderRadius: 12,
-        padding: 16,
-        gap: 8,
-    },
-    resultText: {
-        fontSize: 12,
-        color: Colors.light.text,
     },
 });

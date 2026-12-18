@@ -1,10 +1,15 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Colors } from '@/constants/theme';
+import { Badge } from '@/components/ui/badge';
+import { ActionPill, AppButton } from '@/components/ui/button';
+import { PageHero } from '@/components/ui/page-hero';
+import { Screen } from '@/components/ui/screen';
+import { Card, SectionHeader } from '@/components/ui/surface';
+import { TextField } from '@/components/ui/text-field';
+import { Palette } from '@/constants/theme';
 import { createClient, deleteClient, listClients, uploadCertificate } from '@/lib/nfe-api';
 import { Client } from '@/types/nfe';
 
@@ -114,66 +119,246 @@ export default function ClientesScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <Screen>
             <Stack.Screen options={{ title: 'Clientes' }} />
-            <ScrollView contentContainerStyle={styles.container}>
-                <Text style={styles.title}>Configurar cliente</Text>
-                <Text style={styles.description}>Cadastre o emitente e vincule seu certificado A1 em uma única etapa.</Text>
-                <TextInput value={legalName} onChangeText={setLegalName} placeholder="Razão social" style={styles.input} />
-                <TextInput value={cnpj} onChangeText={setCnpj} placeholder="CNPJ" keyboardType="numeric" style={styles.input} />
-                <Pressable onPress={() => void handlePickCertificate()} style={styles.secondaryButton}>
-                    <Text style={styles.secondaryButtonText}>
-                        {selectedFile ? selectedFile.name : 'Selecionar certificado A1 (.pfx ou .p12)'}
-                    </Text>
-                </Pressable>
-                <TextInput
+
+            <PageHero
+                eyebrow="Emitentes"
+                title="Clientes"
+                subtitle="Cadastre o emitente e vincule seu certificado A1 em uma única etapa."
+                icon="🏢"
+                colors={['#059669', '#10B981', '#0EA5E9']}
+            />
+
+            <Card>
+                <SectionHeader
+                    icon="➕"
+                    title="Configurar cliente"
+                    subtitle="Preencha os dados da empresa e selecione o certificado digital."
+                    color={Palette.emerald}
+                    softColor={Palette.emeraldSoft}
+                />
+                <TextField
+                    label="Razão social"
+                    required
+                    value={legalName}
+                    onChangeText={setLegalName}
+                    placeholder="Nome empresarial"
+                />
+                <TextField
+                    label="CNPJ"
+                    required
+                    value={cnpj}
+                    onChangeText={setCnpj}
+                    placeholder="00.000.000/0000-00"
+                    keyboardType="numeric"
+                />
+                <View style={styles.field}>
+                    <Text style={styles.label}>Certificado digital A1</Text>
+                    <Pressable
+                        onPress={() => void handlePickCertificate()}
+                        style={({ pressed }) => [
+                            styles.filePicker,
+                            !!selectedFile && styles.filePickerSelected,
+                            pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.filePickerIcon}>📎</Text>
+                        <View style={styles.filePickerCopy}>
+                            <Text style={styles.filePickerLabel}>
+                                {selectedFile ? 'Arquivo selecionado' : 'Selecionar certificado A1'}
+                            </Text>
+                            <Text style={styles.filePickerValue} numberOfLines={1}>
+                                {selectedFile ? selectedFile.name : '.pfx ou .p12'}
+                            </Text>
+                        </View>
+                    </Pressable>
+                </View>
+                <TextField
+                    label="Senha do certificado"
+                    required
                     value={certificatePassword}
                     onChangeText={setCertificatePassword}
-                    placeholder="Senha do certificado"
+                    placeholder="Digite a senha do arquivo"
                     secureTextEntry
-                    style={styles.input}
                 />
-                <Pressable onPress={() => void handleCreate()} disabled={loading} style={[styles.primaryButton, loading && styles.disabled]}>
-                    <Text style={styles.primaryButtonText}>{loading ? 'Configurando...' : 'Cadastrar cliente e certificado'}</Text>
-                </Pressable>
-                <Text style={styles.sectionTitle}>Clientes configurados</Text>
-                <View style={styles.list}>
-                    {clients.map((client) => (
-                        <View key={client.id} style={styles.card}>
-                            <View style={styles.cardInfo}>
-                                <Text style={styles.cardTitle}>{client.legalName}</Text>
-                                <Text style={styles.cardText}>CNPJ: {client.cnpj}</Text>
-                                <Text style={client.certificateId ? styles.ready : styles.pending}>
-                                    {client.certificateId ? 'Certificado vinculado' : 'Certificado ainda não vinculado'}
-                                </Text>
+                <AppButton
+                    label={loading ? 'Configurando...' : 'Cadastrar cliente e certificado'}
+                    onPress={() => void handleCreate()}
+                    loading={loading}
+                    icon="🔐"
+                    gradient={['#059669', '#10B981', '#0EA5E9']}
+                />
+            </Card>
+
+            <Card>
+                <SectionHeader
+                    icon="📋"
+                    title="Clientes configurados"
+                    subtitle={clients.length ? `${clients.length} ${clients.length === 1 ? 'cliente cadastrado' : 'clientes cadastrados'}` : 'Nenhum cliente cadastrado ainda.'}
+                    color={Palette.sky}
+                    softColor={Palette.skySoft}
+                    action={<Badge label={String(clients.length)} tone="info" />}
+                />
+
+                {clients.length > 0 ? (
+                    <View style={styles.list}>
+                        {clients.map((client) => (
+                            <View key={client.id} style={styles.card}>
+                                <View style={styles.cardInfo}>
+                                    <View style={styles.cardTitleRow}>
+                                        <View style={styles.clientIconTile}>
+                                            <Text style={styles.clientIcon}>🏢</Text>
+                                        </View>
+                                        <View style={styles.cardTextWrap}>
+                                            <Text style={styles.cardTitle}>{client.legalName}</Text>
+                                            <Text style={styles.cardText}>CNPJ: {client.cnpj}</Text>
+                                        </View>
+                                    </View>
+                                    <Badge
+                                        label={client.certificateId ? 'Certificado vinculado' : 'Certificado pendente'}
+                                        tone={client.certificateId ? 'success' : 'warning'}
+                                        icon={client.certificateId ? '✓' : '⏳'}
+                                    />
+                                </View>
+                                <ActionPill
+                                    label="Excluir"
+                                    icon="🗑️"
+                                    color={Palette.danger}
+                                    softColor={Palette.roseSoft}
+                                    onPress={() => handleDelete(client)}
+                                />
                             </View>
-                            <Pressable onPress={() => handleDelete(client)}><Text style={styles.delete}>Excluir</Text></Pressable>
-                        </View>
-                    ))}
-                </View>
-            </ScrollView>
-        </SafeAreaView>
+                        ))}
+                    </View>
+                ) : (
+                    <View style={styles.emptyState}>
+                        <Text style={styles.emptyIcon}>📭</Text>
+                        <Text style={styles.emptyTitle}>Sua lista está vazia</Text>
+                        <Text style={styles.emptyText}>
+                            Cadastre o primeiro cliente acima para começar a emitir notas.
+                        </Text>
+                    </View>
+                )}
+            </Card>
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: Colors.light.background },
-    container: { padding: 24, gap: 14 },
-    title: { fontSize: 24, fontWeight: '700', color: Colors.light.text },
-    description: { color: Colors.light.text, opacity: 0.75 },
-    input: { borderWidth: 1, borderColor: '#d7dce5', borderRadius: 10, padding: 12, backgroundColor: '#fff' },
-    primaryButton: { backgroundColor: '#0b3d91', borderRadius: 10, padding: 14, alignItems: 'center' },
-    primaryButtonText: { color: '#fff', fontWeight: '700' },
-    secondaryButton: { borderWidth: 1, borderColor: '#0b3d91', borderRadius: 10, padding: 14, alignItems: 'center', backgroundColor: '#fff' },
-    secondaryButtonText: { color: '#0b3d91', fontWeight: '700' },
-    disabled: { opacity: 0.7 },
-    sectionTitle: { fontSize: 18, fontWeight: '700', color: Colors.light.text, marginTop: 10 },
-    list: { gap: 10, marginTop: 8 },
-    card: { backgroundColor: '#fff', borderRadius: 12, padding: 14, flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-    cardInfo: { flex: 1, gap: 4 },
-    cardTitle: { fontWeight: '700', color: Colors.light.text },
-    cardText: { color: Colors.light.text },
-    ready: { color: '#237a43' },
-    pending: { color: '#9a6700' },
-    delete: { color: '#b42318', fontWeight: '700' },
+    pressed: {
+        opacity: 0.86,
+        transform: [{ scale: 0.99 }],
+    },
+    field: {
+        gap: 6,
+    },
+    label: {
+        color: Palette.ink,
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    filePicker: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.borderStrong,
+        borderWidth: 1.5,
+        borderStyle: 'dashed',
+        borderRadius: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+    },
+    filePickerSelected: {
+        backgroundColor: Palette.emeraldSoft,
+        borderColor: Palette.emerald,
+        borderStyle: 'solid',
+    },
+    filePickerIcon: {
+        fontSize: 20,
+    },
+    filePickerCopy: {
+        flex: 1,
+        gap: 2,
+    },
+    filePickerLabel: {
+        color: Palette.ink,
+        fontSize: 13,
+        fontWeight: '800',
+    },
+    filePickerValue: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+    },
+    list: {
+        gap: 12,
+    },
+    card: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 12,
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.border,
+        borderWidth: 1,
+        borderRadius: 18,
+        padding: 14,
+    },
+    cardInfo: {
+        flex: 1,
+        minWidth: 190,
+        gap: 10,
+    },
+    cardTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    clientIconTile: {
+        width: 40,
+        height: 40,
+        borderRadius: 13,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: Palette.emeraldSoft,
+    },
+    clientIcon: {
+        fontSize: 19,
+        lineHeight: 25,
+    },
+    cardTextWrap: {
+        flex: 1,
+        gap: 2,
+    },
+    cardTitle: {
+        color: Palette.ink,
+        fontSize: 15,
+        fontWeight: '800',
+    },
+    cardText: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+    },
+    emptyState: {
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: Palette.surfaceMuted,
+        borderRadius: 18,
+        padding: 24,
+    },
+    emptyIcon: {
+        fontSize: 32,
+        lineHeight: 38,
+    },
+    emptyTitle: {
+        color: Palette.ink,
+        fontSize: 15,
+        fontWeight: '800',
+    },
+    emptyText: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        lineHeight: 18,
+        textAlign: 'center',
+    },
 });

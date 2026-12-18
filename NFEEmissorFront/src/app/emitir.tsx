@@ -1,20 +1,25 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { Link, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     Alert,
     Pressable,
-    ScrollView,
     StyleSheet,
     Switch,
     Text,
     TextInput,
     View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { AppButton } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { PageHero } from '@/components/ui/page-hero';
+import { ResultPanel } from '@/components/ui/result-panel';
+import { Screen } from '@/components/ui/screen';
+import { Card } from '@/components/ui/surface';
+import { TextField } from '@/components/ui/text-field';
+import { Palette, type GradientColors } from '@/constants/theme';
 import { emitirNfe, listClients } from '@/lib/nfe-api';
 import { loadPresetCatalog } from '@/lib/preset-storage';
 import { useAuth } from '@/hooks/use-auth';
@@ -44,6 +49,8 @@ const emptyItem: ItemForm = {
 const parseNumber = (value: string) => Number(value.replace(',', '.')) || 0;
 const onlyDigits = (value: string) => value.replace(/\D/g, '');
 
+const steps = ['Emitente', 'Nota', 'Destinatário', 'Produtos', 'Finalização'];
+
 function Field({
     label,
     value,
@@ -60,38 +67,48 @@ function Field({
     required?: boolean;
 }) {
     return (
-        <View style={styles.field}>
-            <Text style={styles.label}>{label}{required ? ' *' : ''}</Text>
-            <TextInput
-                value={value}
-                onChangeText={onChangeText}
-                placeholder={placeholder}
-                placeholderTextColor="#8a94a6"
-                keyboardType={keyboardType}
-                style={styles.input}
-                autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
-            />
-        </View>
+        <TextField
+            label={label}
+            value={value}
+            onChangeText={onChangeText}
+            placeholder={placeholder}
+            keyboardType={keyboardType}
+            required={required}
+            autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
+        />
     );
 }
 
 function Section({
+    step,
     title,
     description,
+    gradient,
     children,
 }: {
+    step: number;
     title: string;
     description: string;
+    gradient: GradientColors;
     children: ReactNode;
 }) {
     return (
-        <View style={styles.section}>
+        <Card style={styles.section}>
             <View style={styles.sectionHeading}>
-                <Text style={styles.sectionTitle}>{title}</Text>
-                <Text style={styles.sectionDescription}>{description}</Text>
+                <LinearGradient
+                    colors={gradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.stepBadge}>
+                    <Text style={styles.stepBadgeText}>{step}</Text>
+                </LinearGradient>
+                <View style={styles.sectionHeadingCopy}>
+                    <Text style={styles.sectionTitle}>{title}</Text>
+                    <Text style={styles.sectionDescription}>{description}</Text>
+                </View>
             </View>
             {children}
-        </View>
+        </Card>
     );
 }
 
@@ -108,14 +125,23 @@ function PresetSelector({
 }) {
     return (
         <View style={styles.presetSelector}>
-            <Text style={styles.presetTitle}>{title}</Text>
-            {presets.length ? presets.map((preset) => (
-                <Pressable key={preset.id} onPress={() => onSelect(preset.id)} style={[styles.presetButton, activeId === preset.id && styles.presetButtonSelected]}>
-                    <Text style={[styles.presetButtonText, activeId === preset.id && styles.presetButtonTextSelected]}>
-                        {activeId === preset.id ? `${preset.name} aplicado` : preset.name}
-                    </Text>
-                </Pressable>
-            )) : <Text style={styles.presetHint}>Nenhum preset salvo.</Text>}
+            <Text style={styles.presetTitle}>⚡ {title}</Text>
+            {presets.length ? (
+                <View style={styles.presetOptions}>
+                    {presets.map((preset) => (
+                        <Pressable
+                            key={preset.id}
+                            onPress={() => onSelect(preset.id)}
+                            style={[styles.presetButton, activeId === preset.id && styles.presetButtonSelected]}>
+                            <Text style={[styles.presetButtonText, activeId === preset.id && styles.presetButtonTextSelected]}>
+                                {activeId === preset.id ? `${preset.name} aplicado` : preset.name}
+                            </Text>
+                        </Pressable>
+                    ))}
+                </View>
+            ) : (
+                <Text style={styles.presetHint}>Nenhum preset salvo.</Text>
+            )}
         </View>
     );
 }
@@ -340,244 +366,609 @@ export default function EmitirScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <Screen>
             <Stack.Screen options={{ title: 'Emitir NFe' }} />
-            <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-                <ThemedText type="title">Emitir NFe</ThemedText>
-                <Text style={styles.intro}>Preencha os dados por etapas. Campos com * são obrigatórios.</Text>
 
-                <Section title="1. Emitente" description="Escolha uma empresa cadastrada. Os dados fiscais serão preenchidos automaticamente.">
-                    <View style={styles.field}>
-                        <Text style={styles.label}>Cliente emitente</Text>
-                        <View style={styles.clientPicker}>
-                            <TextInput
-                                value={clientSearch}
-                                onChangeText={(value) => {
-                                    setClientSearch(value);
-                                    setClientDropdownOpen(true);
-                                }}
-                                onFocus={() => setClientDropdownOpen(true)}
-                                placeholder="Pesquisar por razão social ou CNPJ"
-                                placeholderTextColor="#8a94a6"
-                                style={styles.clientSearchInput}
-                                autoCapitalize="sentences"
-                            />
-                            <Pressable
-                                onPress={() => setClientDropdownOpen((open) => !open)}
-                                style={styles.dropdownButton}
-                                accessibilityLabel={clientDropdownOpen ? 'Fechar lista de clientes' : 'Abrir lista de clientes'}>
-                                <Text style={styles.dropdownIcon}>{clientDropdownOpen ? '▴' : '▾'}</Text>
-                            </Pressable>
-                        </View>
-                    </View>
-                    {clientDropdownOpen && (
-                        <View style={styles.clientList}>
-                            {filteredClients.map((client) => (
-                                <Pressable
-                                    key={client.id}
-                                    onPress={() => {
-                                        setSelectedClientId(client.id);
-                                        setClientSearch('');
-                                        setClientDropdownOpen(false);
-                                    }}
-                                    style={[styles.clientOption, client.id === selectedClientId && styles.clientOptionSelected]}>
-                                    <Text style={styles.clientOptionTitle}>{client.legalName}</Text>
-                                    <Text style={styles.clientOptionText}>{client.tradeName || 'Sem nome fantasia'} · CNPJ {client.cnpj}</Text>
-                                </Pressable>
-                            ))}
-                            {!clients.length && <Text style={styles.hint}>Cadastre um cliente para começar.</Text>}
-                            {!!clients.length && !filteredClients.length && <Text style={styles.hint}>Nenhum cliente encontrado.</Text>}
-                        </View>
-                    )}
-                    {!!selectedClient && !clientDropdownOpen && (
-                        <Text style={styles.selectedClientText}>
-                            Selecionado: {selectedClient.legalName} · CNPJ {selectedClient.cnpj}
-                        </Text>
-                    )}
-                </Section>
-
-                <Section title="2. Dados da nota" description="Defina o ambiente e a operação da emissão.">
-                    <View style={styles.choiceRow}>
-                        <Text style={styles.label}>Ambiente</Text>
-                        <View style={styles.choiceGroup}>
-                            {(['2', '1'] as const).map((value) => (
-                                <Pressable key={value} onPress={() => setAmbienteEmissao(value)} style={[styles.choice, ambienteEmissao === value && styles.choiceSelected]}>
-                                    <Text style={ambienteEmissao === value ? styles.choiceTextSelected : styles.choiceText}>{value === '2' ? 'Homologação' : 'Produção'}</Text>
-                                </Pressable>
-                            ))}
-                        </View>
-                    </View>
-                    <View style={styles.twoColumns}>
-                        <Field label="Série" value={serie} onChangeText={setSerie} keyboardType="numeric" required />
-                        <Field label="Número da NFe" value={numeroNfe} onChangeText={setNumeroNfe} keyboardType="numeric" required />
-                    </View>
-                    <Field label="Natureza da operação" value={naturezaOperacao} onChangeText={setNaturezaOperacao} required />
-                    <View style={styles.presetBox}>
-                        <View style={styles.presetCopy}>
-                            <Text style={styles.presetTitle}>Preset de dados da nota</Text>
-                            <Text style={styles.presetDescription}>Natureza da operação e informações adicionais.</Text>
-                        </View>
-                        {notePresets.map((preset) => (
-                            <Pressable
-                                key={preset.id}
-                                onPress={() => applyNotePreset(preset)}
-                                style={[styles.presetButton, activeNotePreset === preset.id && styles.presetButtonSelected]}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Aplicar preset ${preset.name}`}>
-                                <Text style={[styles.presetButtonText, activeNotePreset === preset.id && styles.presetButtonTextSelected]}>
-                                    {activeNotePreset === preset.id ? `${preset.name} aplicado` : preset.name}
-                                </Text>
-                            </Pressable>
-                        ))}
-                        {!notePresets.length && <Text style={styles.presetHint}>Nenhum preset salvo.</Text>}
-                        <Link href="/presets" asChild>
-                            <Pressable style={styles.managePresetsButton}>
-                                <Text style={styles.managePresetsText}>Gerenciar presets</Text>
-                            </Pressable>
-                        </Link>
-                    </View>
-                </Section>
-
-                <Section title="3. Destinatário" description="Informe quem receberá a mercadoria ou serviço.">
-                    <PresetSelector
-                        title="Preset de destinatário"
-                        presets={recipientPresets.map((preset) => ({ id: preset.id, name: preset.name }))}
-                        activeId={activeRecipientPreset}
-                        onSelect={(id) => {
-                            const preset = recipientPresets.find((item) => item.id === id);
-                            if (preset) applyRecipientPreset(preset);
-                        }}
-                    />
-                    <Field label="CPF ou CNPJ" value={recipient.document} onChangeText={(value) => updateRecipient('document', value)} keyboardType="numeric" placeholder="Opcional" />
-                    <Field label="Nome ou razão social" value={recipient.name} onChangeText={(value) => updateRecipient('name', value)} required />
-                    <View style={styles.twoColumns}>
-                        <Field label="E-mail" value={recipient.email} onChangeText={(value) => updateRecipient('email', value)} keyboardType="email-address" />
-                        <Field label="Inscrição estadual" value={recipient.ie} onChangeText={(value) => updateRecipient('ie', value)} />
-                    </View>
-                    <View style={styles.separator} />
-                    <Text style={styles.subheading}>Endereço</Text>
-                    <Field label="Logradouro" value={recipient.street} onChangeText={(value) => updateRecipient('street', value)} required />
-                    <View style={styles.twoColumns}>
-                        <Field label="Número" value={recipient.number} onChangeText={(value) => updateRecipient('number', value)} />
-                        <Field label="CEP" value={recipient.cep} onChangeText={(value) => updateRecipient('cep', value)} keyboardType="numeric" />
-                    </View>
-                    <Field label="Bairro" value={recipient.neighborhood} onChangeText={(value) => updateRecipient('neighborhood', value)} />
-                    <View style={styles.twoColumns}>
-                        <Field label="Cidade" value={recipient.city} onChangeText={(value) => updateRecipient('city', value)} />
-                        <Field label="UF" value={recipient.uf} onChangeText={(value) => updateRecipient('uf', value.toUpperCase())} />
-                    </View>
-                    <Field label="Código do município" value={recipient.cityCode} onChangeText={(value) => updateRecipient('cityCode', value)} keyboardType="numeric" />
-                </Section>
-
-                <Section title="4. Produtos" description="Adicione os itens. O total e o pagamento são calculados automaticamente.">
-                    <PresetSelector
-                        title="Preset de produto (aplica no primeiro item)"
-                        presets={productPresets.map((preset) => ({ id: preset.id, name: preset.name }))}
-                        activeId={activeProductPreset}
-                        onSelect={(id) => {
-                            const preset = productPresets.find((item) => item.id === id);
-                            if (preset) applyProductPreset(preset);
-                        }}
-                    />
-                    {items.map((item, index) => (
-                        <View key={`${index}-${item.codigo}`} style={styles.itemCard}>
-                            <View style={styles.itemHeader}>
-                                <Text style={styles.subheading}>Item {index + 1}</Text>
-                                {items.length > 1 && <Pressable onPress={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Text style={styles.removeText}>Remover</Text></Pressable>}
-                            </View>
-                            <View style={styles.twoColumns}>
-                                <Field label="Código" value={item.codigo} onChangeText={(value) => updateItem(index, 'codigo', value)} />
-                                <Field label="Unidade" value={item.unidade} onChangeText={(value) => updateItem(index, 'unidade', value.toUpperCase())} />
-                            </View>
-                            <Field label="Descrição" value={item.descricao} onChangeText={(value) => updateItem(index, 'descricao', value)} required />
-                            <View style={styles.twoColumns}>
-                                <Field label="Quantidade" value={item.quantidade} onChangeText={(value) => updateItem(index, 'quantidade', value)} keyboardType="numeric" required />
-                                <Field label="Valor unitário" value={item.valorUnitario} onChangeText={(value) => updateItem(index, 'valorUnitario', value)} keyboardType="numeric" required />
-                            </View>
-                            <View style={styles.twoColumns}>
-                                <Field label="NCM" value={item.ncm} onChangeText={(value) => updateItem(index, 'ncm', value)} keyboardType="numeric" />
-                                <Field label="CFOP" value={item.cfop} onChangeText={(value) => updateItem(index, 'cfop', value)} keyboardType="numeric" />
-                            </View>
-                            <Text style={styles.itemTotal}>Total do item: R$ {(parseNumber(item.quantidade) * parseNumber(item.valorUnitario)).toFixed(2)}</Text>
+            <PageHero
+                eyebrow="Emissão"
+                title="Emitir NFe"
+                subtitle="Preencha os dados por etapas. Campos com * são obrigatórios."
+                icon="🧾"
+                colors={['#0EA5E9', '#4F46E5', '#7C3AED']}>
+                <View style={styles.heroSteps}>
+                    {steps.map((step, index) => (
+                        <View key={step} style={styles.heroStepChip}>
+                            <Text style={styles.heroStepText}>{index + 1}. {step}</Text>
                         </View>
                     ))}
-                    <Pressable onPress={() => setItems((current) => [...current, { ...emptyItem, codigo: String(current.length + 1) }])} style={styles.secondaryButton}>
-                        <Text style={styles.secondaryButtonText}>+ Adicionar produto</Text>
-                    </Pressable>
-                    <Text style={styles.total}>Total da nota: R$ {total.toFixed(2)}</Text>
-                </Section>
+                </View>
+            </PageHero>
 
-                <Section title="5. Finalização" description="Revise as informações antes de transmitir a nota.">
-                    <View style={styles.choiceRow}>
-                        <Text style={styles.label}>Gerar DANFE em PDF</Text>
-                        <Switch value={gerarDanfe} onValueChange={setGerarDanfe} />
+            <Section
+                step={1}
+                title="Emitente"
+                description="Escolha uma empresa cadastrada. Os dados fiscais serão preenchidos automaticamente."
+                gradient={['#4F46E5', '#7C3AED']}>
+                <View style={styles.field}>
+                    <Text style={styles.label}>Cliente emitente</Text>
+                    <View style={styles.clientPicker}>
+                        <TextInput
+                            value={clientSearch}
+                            onChangeText={(value) => {
+                                setClientSearch(value);
+                                setClientDropdownOpen(true);
+                            }}
+                            onFocus={() => setClientDropdownOpen(true)}
+                            placeholder="Pesquisar por razão social ou CNPJ"
+                            placeholderTextColor={Palette.muted}
+                            style={styles.clientSearchInput}
+                            autoCapitalize="sentences"
+                        />
+                        <Pressable
+                            onPress={() => setClientDropdownOpen((open) => !open)}
+                            style={styles.dropdownButton}
+                            accessibilityLabel={clientDropdownOpen ? 'Fechar lista de clientes' : 'Abrir lista de clientes'}>
+                            <Text style={styles.dropdownIcon}>{clientDropdownOpen ? '▴' : '▾'}</Text>
+                        </Pressable>
                     </View>
-                    <Field label="Informações adicionais" value={additionalInfo} onChangeText={setAdditionalInfo} placeholder="Opcional" />
-                    <Pressable onPress={handleEmitir} style={[styles.primaryButton, loading && styles.disabled]}>
-                        <Text style={styles.primaryButtonText}>{loading ? 'Enviando...' : 'Emitir NFe'}</Text>
-                    </Pressable>
-                </Section>
+                </View>
+                {clientDropdownOpen && (
+                    <View style={styles.clientList}>
+                        {filteredClients.map((client) => (
+                            <Pressable
+                                key={client.id}
+                                onPress={() => {
+                                    setSelectedClientId(client.id);
+                                    setClientSearch('');
+                                    setClientDropdownOpen(false);
+                                }}
+                                style={[styles.clientOption, client.id === selectedClientId && styles.clientOptionSelected]}>
+                                <Text style={styles.clientOptionTitle}>{client.legalName}</Text>
+                                <Text style={styles.clientOptionText}>{client.tradeName || 'Sem nome fantasia'} · CNPJ {client.cnpj}</Text>
+                            </Pressable>
+                        ))}
+                        {!clients.length && <Text style={styles.hint}>Cadastre um cliente para começar.</Text>}
+                        {!!clients.length && !filteredClients.length && <Text style={styles.hint}>Nenhum cliente encontrado.</Text>}
+                    </View>
+                )}
+                {!!selectedClient && !clientDropdownOpen && (
+                    <View style={styles.selectedClientBox}>
+                        <Text style={styles.selectedClientText}>
+                            ✅ Selecionado: {selectedClient.legalName} · CNPJ {selectedClient.cnpj}
+                        </Text>
+                    </View>
+                )}
+            </Section>
 
-                {result ? <View style={styles.resultBox}><ThemedText type="smallBold">Resposta da emissão</ThemedText><Text style={styles.resultText}>{result}</Text></View> : null}
-            </ScrollView>
-        </SafeAreaView>
+            <Section
+                step={2}
+                title="Dados da nota"
+                description="Defina o ambiente e a operação da emissão."
+                gradient={['#0EA5E9', '#3B82F6']}>
+                <View style={styles.choiceRow}>
+                    <Text style={styles.label}>Ambiente</Text>
+                    <View style={styles.choiceGroup}>
+                        {(['2', '1'] as const).map((value) => {
+                            const selected = ambienteEmissao === value;
+                            const activeColor = value === '2' ? Palette.amber : Palette.emerald;
+                            return (
+                                <Pressable
+                                    key={value}
+                                    onPress={() => setAmbienteEmissao(value)}
+                                    style={[styles.choice, selected && { backgroundColor: activeColor, borderColor: activeColor }]}>
+                                    <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>
+                                        {value === '2' ? 'Homologação' : 'Produção'}
+                                    </Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                </View>
+                <View style={styles.twoColumns}>
+                    <Field label="Série" value={serie} onChangeText={setSerie} keyboardType="numeric" required />
+                    <Field label="Número da NFe" value={numeroNfe} onChangeText={setNumeroNfe} keyboardType="numeric" required />
+                </View>
+                <Field label="Natureza da operação" value={naturezaOperacao} onChangeText={setNaturezaOperacao} required />
+                <View style={styles.presetBox}>
+                    <View style={styles.presetCopy}>
+                        <Text style={styles.presetTitle}>⚡ Preset de dados da nota</Text>
+                        <Text style={styles.presetDescription}>Natureza da operação e informações adicionais.</Text>
+                    </View>
+                    {notePresets.length > 0 && (
+                        <View style={styles.presetOptions}>
+                            {notePresets.map((preset) => (
+                                <Pressable
+                                    key={preset.id}
+                                    onPress={() => applyNotePreset(preset)}
+                                    style={[styles.presetButton, activeNotePreset === preset.id && styles.presetButtonSelected]}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Aplicar preset ${preset.name}`}>
+                                    <Text style={[styles.presetButtonText, activeNotePreset === preset.id && styles.presetButtonTextSelected]}>
+                                        {activeNotePreset === preset.id ? `${preset.name} aplicado` : preset.name}
+                                    </Text>
+                                </Pressable>
+                            ))}
+                        </View>
+                    )}
+                    {!notePresets.length && <Text style={styles.presetHint}>Nenhum preset salvo.</Text>}
+                    <Link href="/presets" asChild>
+                        <Pressable style={styles.managePresetsButton}>
+                            <Text style={styles.managePresetsText}>Gerenciar presets →</Text>
+                        </Pressable>
+                    </Link>
+                </View>
+            </Section>
+
+            <Section
+                step={3}
+                title="Destinatário"
+                description="Informe quem receberá a mercadoria ou serviço."
+                gradient={['#059669', '#10B981']}>
+                <PresetSelector
+                    title="Preset de destinatário"
+                    presets={recipientPresets.map((preset) => ({ id: preset.id, name: preset.name }))}
+                    activeId={activeRecipientPreset}
+                    onSelect={(id) => {
+                        const preset = recipientPresets.find((item) => item.id === id);
+                        if (preset) applyRecipientPreset(preset);
+                    }}
+                />
+                <Field label="CPF ou CNPJ" value={recipient.document} onChangeText={(value) => updateRecipient('document', value)} keyboardType="numeric" placeholder="Opcional" />
+                <Field label="Nome ou razão social" value={recipient.name} onChangeText={(value) => updateRecipient('name', value)} required />
+                <View style={styles.twoColumns}>
+                    <Field label="E-mail" value={recipient.email} onChangeText={(value) => updateRecipient('email', value)} keyboardType="email-address" />
+                    <Field label="Inscrição estadual" value={recipient.ie} onChangeText={(value) => updateRecipient('ie', value)} />
+                </View>
+                <View style={styles.separator} />
+                <Text style={styles.subheading}>🏠 Endereço</Text>
+                <Field label="Logradouro" value={recipient.street} onChangeText={(value) => updateRecipient('street', value)} required />
+                <View style={styles.twoColumns}>
+                    <Field label="Número" value={recipient.number} onChangeText={(value) => updateRecipient('number', value)} />
+                    <Field label="CEP" value={recipient.cep} onChangeText={(value) => updateRecipient('cep', value)} keyboardType="numeric" />
+                </View>
+                <Field label="Bairro" value={recipient.neighborhood} onChangeText={(value) => updateRecipient('neighborhood', value)} />
+                <View style={styles.twoColumns}>
+                    <Field label="Cidade" value={recipient.city} onChangeText={(value) => updateRecipient('city', value)} />
+                    <Field label="UF" value={recipient.uf} onChangeText={(value) => updateRecipient('uf', value.toUpperCase())} />
+                </View>
+                <Field label="Código do município" value={recipient.cityCode} onChangeText={(value) => updateRecipient('cityCode', value)} keyboardType="numeric" />
+            </Section>
+
+            <Section
+                step={4}
+                title="Produtos"
+                description="Adicione os itens. O total e o pagamento são calculados automaticamente."
+                gradient={['#F59E0B', '#F97316']}>
+                <PresetSelector
+                    title="Preset de produto (aplica no primeiro item)"
+                    presets={productPresets.map((preset) => ({ id: preset.id, name: preset.name }))}
+                    activeId={activeProductPreset}
+                    onSelect={(id) => {
+                        const preset = productPresets.find((item) => item.id === id);
+                        if (preset) applyProductPreset(preset);
+                    }}
+                />
+                {items.map((item, index) => (
+                    <View key={`${index}-${item.codigo}`} style={styles.itemCard}>
+                        <View style={styles.itemHeader}>
+                            <Text style={styles.itemBadge}>Item {index + 1}</Text>
+                            {items.length > 1 && (
+                                <Pressable
+                                    onPress={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                                    style={styles.removeButton}>
+                                    <Text style={styles.removeText}>Remover</Text>
+                                </Pressable>
+                            )}
+                        </View>
+                        <View style={styles.twoColumns}>
+                            <Field label="Código" value={item.codigo} onChangeText={(value) => updateItem(index, 'codigo', value)} />
+                            <Field label="Unidade" value={item.unidade} onChangeText={(value) => updateItem(index, 'unidade', value.toUpperCase())} />
+                        </View>
+                        <Field label="Descrição" value={item.descricao} onChangeText={(value) => updateItem(index, 'descricao', value)} required />
+                        <View style={styles.twoColumns}>
+                            <Field label="Quantidade" value={item.quantidade} onChangeText={(value) => updateItem(index, 'quantidade', value)} keyboardType="numeric" required />
+                            <Field label="Valor unitário" value={item.valorUnitario} onChangeText={(value) => updateItem(index, 'valorUnitario', value)} keyboardType="numeric" required />
+                        </View>
+                        <View style={styles.twoColumns}>
+                            <Field label="NCM" value={item.ncm} onChangeText={(value) => updateItem(index, 'ncm', value)} keyboardType="numeric" />
+                            <Field label="CFOP" value={item.cfop} onChangeText={(value) => updateItem(index, 'cfop', value)} keyboardType="numeric" />
+                        </View>
+                        <Text style={styles.itemTotal}>
+                            Total do item: R$ {(parseNumber(item.quantidade) * parseNumber(item.valorUnitario)).toFixed(2)}
+                        </Text>
+                    </View>
+                ))}
+                <Pressable
+                    onPress={() => setItems((current) => [...current, { ...emptyItem, codigo: String(current.length + 1) }])}
+                    style={styles.secondaryButton}>
+                    <Text style={styles.secondaryButtonText}>+ Adicionar produto</Text>
+                </Pressable>
+                <View style={styles.totalBox}>
+                    <Text style={styles.totalLabel}>Total da nota</Text>
+                    <Text style={styles.total}>R$ {total.toFixed(2)}</Text>
+                </View>
+            </Section>
+
+            <Section
+                step={5}
+                title="Finalização"
+                description="Revise as informações antes de transmitir a nota."
+                gradient={['#EC4899', '#F43F5E']}>
+                <View style={styles.choiceRow}>
+                    <View style={styles.switchCopy}>
+                        <Text style={styles.label}>Gerar DANFE em PDF</Text>
+                        <Text style={styles.switchHint}>O arquivo será gerado junto com a nota.</Text>
+                    </View>
+                    <Switch
+                        value={gerarDanfe}
+                        onValueChange={setGerarDanfe}
+                        trackColor={{ false: Palette.borderStrong, true: '#F9A8D4' }}
+                        thumbColor={gerarDanfe ? Palette.pink : Palette.white}
+                        ios_backgroundColor={Palette.borderStrong}
+                    />
+                </View>
+                <Field label="Informações adicionais" value={additionalInfo} onChangeText={setAdditionalInfo} placeholder="Opcional" />
+                <AppButton
+                    label={loading ? 'Enviando...' : 'Emitir NFe'}
+                    onPress={handleEmitir}
+                    loading={loading}
+                    icon="🚀"
+                    gradient={['#4F46E5', '#7C3AED', '#EC4899']}
+                />
+            </Section>
+
+            {result ? (
+                <View style={styles.resultWrap}>
+                    <Badge label="Emissão concluída" tone="success" icon="✓" />
+                    <ResultPanel title="Resposta da emissão" content={result} icon="🧾" />
+                </View>
+            ) : null}
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: Colors.light.background },
-    container: { padding: 20, gap: 16 },
-    intro: { color: '#596579', marginTop: -8 },
-    section: { backgroundColor: '#f7f9fc', borderColor: '#e1e6ef', borderRadius: 16, borderWidth: 1, gap: 14, padding: 16 },
-    sectionHeading: { gap: 4 },
-    sectionTitle: { color: Colors.light.text, fontSize: 18, fontWeight: '700' },
-    sectionDescription: { color: '#596579', fontSize: 13, lineHeight: 18 },
-    field: { flex: 1, gap: 6 },
-    label: { color: Colors.light.text, fontSize: 13, fontWeight: '700' },
-    input: { backgroundColor: '#fff', borderColor: '#d3dae6', borderRadius: 9, borderWidth: 1, color: Colors.light.text, padding: 11 },
-    twoColumns: { flexDirection: 'row', gap: 10 },
-    choiceRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-    choiceGroup: { flexDirection: 'row', gap: 6 },
-    choice: { borderColor: '#cbd3df', borderRadius: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
-    choiceSelected: { backgroundColor: '#0b3d91', borderColor: '#0b3d91' },
-    choiceText: { color: Colors.light.text, fontSize: 12 },
-    choiceTextSelected: { color: '#fff', fontSize: 12, fontWeight: '700' },
-    presetBox: { backgroundColor: '#eef3ff', borderColor: '#c9d8f5', borderRadius: 10, borderWidth: 1, gap: 8, padding: 12 },
-    presetCopy: { gap: 3 },
-    presetSelector: { backgroundColor: '#eef3ff', borderColor: '#c9d8f5', borderRadius: 10, borderWidth: 1, gap: 8, padding: 12 },
-    presetTitle: { color: '#183b70', fontSize: 14, fontWeight: '700' },
-    presetDescription: { color: '#596579', fontSize: 12, lineHeight: 17 },
-    presetButton: { alignItems: 'center', alignSelf: 'flex-start', borderColor: '#0b3d91', borderRadius: 8, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 9 },
-    presetButtonSelected: { backgroundColor: '#0b3d91' },
-    presetButtonDetail: { color: '#596579', fontSize: 11, marginTop: 3 },
-    presetButtonText: { color: '#0b3d91', fontSize: 12, fontWeight: '700' },
-    presetButtonTextSelected: { color: '#fff' },
-    presetHint: { color: '#596579', fontSize: 11, lineHeight: 16 },
-    managePresetsButton: { alignSelf: 'flex-start', paddingVertical: 4 },
-    managePresetsText: { color: '#0b3d91', fontSize: 12, fontWeight: '700' },
-    clientList: { gap: 8 },
-    clientPicker: { flexDirection: 'row' },
-    clientSearchInput: { flex: 1, backgroundColor: '#fff', borderColor: '#d3dae6', borderBottomLeftRadius: 9, borderTopLeftRadius: 9, borderWidth: 1, color: Colors.light.text, padding: 11 },
-    dropdownButton: { alignItems: 'center', backgroundColor: '#eef3ff', borderColor: '#d3dae6', borderBottomRightRadius: 9, borderTopRightRadius: 9, borderWidth: 1, justifyContent: 'center', minWidth: 44 },
-    dropdownIcon: { color: '#0b3d91', fontSize: 18, fontWeight: '700' },
-    clientOption: { backgroundColor: '#fff', borderColor: '#d3dae6', borderRadius: 9, borderWidth: 1, gap: 3, padding: 11 },
-    clientOptionSelected: { backgroundColor: '#eef3ff', borderColor: '#0b3d91' },
-    clientOptionTitle: { color: Colors.light.text, fontWeight: '700' },
-    clientOptionText: { color: '#596579', fontSize: 12 },
-    selectedClientText: { color: '#237a43', fontSize: 13, marginTop: 2 },
-    hint: { color: '#9a6700' },
-    separator: { borderTopColor: '#e1e6ef', borderTopWidth: 1, marginTop: 2 },
-    subheading: { color: Colors.light.text, fontSize: 14, fontWeight: '700' },
-    itemCard: { backgroundColor: '#fff', borderColor: '#dfe5ee', borderRadius: 10, borderWidth: 1, gap: 11, padding: 12 },
-    itemHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-    removeText: { color: '#b42318', fontSize: 13, fontWeight: '700' },
-    itemTotal: { color: '#596579', fontSize: 13, fontWeight: '700' },
-    secondaryButton: { alignItems: 'center', borderColor: '#0b3d91', borderRadius: 9, borderWidth: 1, padding: 12 },
-    secondaryButtonText: { color: '#0b3d91', fontWeight: '700' },
-    total: { color: Colors.light.text, fontSize: 17, fontWeight: '700', textAlign: 'right' },
-    primaryButton: { alignItems: 'center', backgroundColor: '#0b3d91', borderRadius: 10, paddingVertical: 14 },
-    primaryButtonText: { color: '#fff', fontWeight: '700' },
-    disabled: { opacity: 0.7 },
-    resultBox: { backgroundColor: '#eef3ff', borderRadius: 12, gap: 8, padding: 16 },
-    resultText: { color: Colors.light.text, fontSize: 12 },
+    section: {
+        gap: 14,
+    },
+    sectionHeading: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    stepBadge: {
+        width: 42,
+        height: 42,
+        borderRadius: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    stepBadgeText: {
+        color: Palette.white,
+        fontSize: 18,
+        fontWeight: '800',
+    },
+    sectionHeadingCopy: {
+        flex: 1,
+        gap: 3,
+    },
+    sectionTitle: {
+        color: Palette.ink,
+        fontSize: 18,
+        lineHeight: 23,
+        fontWeight: '800',
+        letterSpacing: -0.2,
+    },
+    sectionDescription: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        lineHeight: 18,
+    },
+    heroSteps: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    heroStepChip: {
+        backgroundColor: 'rgba(255,255,255,0.16)',
+        borderColor: 'rgba(255,255,255,0.24)',
+        borderWidth: 1,
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+    },
+    heroStepText: {
+        color: Palette.white,
+        fontSize: 11,
+        fontWeight: '700',
+    },
+    field: {
+        flex: 1,
+        gap: 6,
+    },
+    label: {
+        color: Palette.ink,
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    twoColumns: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    choiceRow: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    choiceGroup: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    choice: {
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.borderStrong,
+        borderRadius: 12,
+        borderWidth: 1.5,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+    },
+    choiceText: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    choiceTextSelected: {
+        color: Palette.white,
+        fontSize: 13,
+        fontWeight: '800',
+    },
+    presetBox: {
+        backgroundColor: Palette.violetSoft,
+        borderColor: '#DFD3FF',
+        borderRadius: 16,
+        borderWidth: 1,
+        gap: 10,
+        padding: 14,
+    },
+    presetSelector: {
+        backgroundColor: Palette.violetSoft,
+        borderColor: '#DFD3FF',
+        borderRadius: 16,
+        borderWidth: 1,
+        gap: 10,
+        padding: 14,
+    },
+    presetCopy: {
+        gap: 3,
+    },
+    presetTitle: {
+        color: Palette.violet,
+        fontSize: 14,
+        fontWeight: '800',
+    },
+    presetDescription: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+        lineHeight: 17,
+    },
+    presetOptions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    presetButton: {
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        backgroundColor: Palette.surface,
+        borderColor: '#C4B5FD',
+        borderRadius: 999,
+        borderWidth: 1.5,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+    },
+    presetButtonSelected: {
+        backgroundColor: Palette.violet,
+        borderColor: Palette.violet,
+    },
+    presetButtonText: {
+        color: Palette.violet,
+        fontSize: 12,
+        fontWeight: '800',
+    },
+    presetButtonTextSelected: {
+        color: Palette.white,
+    },
+    presetHint: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+        lineHeight: 17,
+    },
+    managePresetsButton: {
+        alignSelf: 'flex-start',
+        paddingVertical: 2,
+    },
+    managePresetsText: {
+        color: Palette.indigo,
+        fontSize: 12,
+        fontWeight: '800',
+    },
+    clientList: {
+        gap: 8,
+    },
+    clientPicker: {
+        flexDirection: 'row',
+    },
+    clientSearchInput: {
+        flex: 1,
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.border,
+        borderBottomLeftRadius: 14,
+        borderTopLeftRadius: 14,
+        borderWidth: 1.5,
+        color: Palette.ink,
+        fontSize: 15,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+    },
+    dropdownButton: {
+        alignItems: 'center',
+        backgroundColor: Palette.indigoSoft,
+        borderColor: Palette.border,
+        borderBottomRightRadius: 14,
+        borderTopRightRadius: 14,
+        borderWidth: 1.5,
+        justifyContent: 'center',
+        minWidth: 46,
+    },
+    dropdownIcon: {
+        color: Palette.indigo,
+        fontSize: 18,
+        fontWeight: '800',
+    },
+    clientOption: {
+        backgroundColor: Palette.surface,
+        borderColor: Palette.border,
+        borderRadius: 14,
+        borderWidth: 1.5,
+        gap: 3,
+        padding: 12,
+    },
+    clientOptionSelected: {
+        backgroundColor: Palette.indigoSoft,
+        borderColor: Palette.indigo,
+    },
+    clientOptionTitle: {
+        color: Palette.ink,
+        fontSize: 14,
+        fontWeight: '800',
+    },
+    clientOptionText: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+    },
+    selectedClientBox: {
+        backgroundColor: Palette.emeraldSoft,
+        borderColor: '#B7ECD5',
+        borderWidth: 1,
+        borderRadius: 14,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+    },
+    selectedClientText: {
+        color: Palette.green,
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    hint: {
+        color: Palette.warning,
+        fontSize: 13,
+    },
+    separator: {
+        borderTopColor: Palette.border,
+        borderTopWidth: 1,
+        marginTop: 2,
+    },
+    subheading: {
+        color: Palette.ink,
+        fontSize: 14,
+        fontWeight: '800',
+    },
+    itemCard: {
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.border,
+        borderRadius: 18,
+        borderWidth: 1,
+        gap: 12,
+        padding: 14,
+    },
+    itemHeader: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    itemBadge: {
+        backgroundColor: Palette.amberSoft,
+        borderRadius: 999,
+        color: Palette.warning,
+        fontSize: 13,
+        fontWeight: '800',
+        overflow: 'hidden',
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+    },
+    removeButton: {
+        backgroundColor: Palette.roseSoft,
+        borderRadius: 999,
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+    },
+    removeText: {
+        color: Palette.danger,
+        fontSize: 12,
+        fontWeight: '800',
+    },
+    itemTotal: {
+        alignSelf: 'flex-start',
+        backgroundColor: Palette.amberSoft,
+        borderRadius: 999,
+        color: Palette.warning,
+        fontSize: 13,
+        fontWeight: '800',
+        overflow: 'hidden',
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+    },
+    secondaryButton: {
+        alignItems: 'center',
+        backgroundColor: Palette.indigoSoft,
+        borderColor: Palette.indigo,
+        borderRadius: 16,
+        borderStyle: 'dashed',
+        borderWidth: 1.5,
+        padding: 13,
+    },
+    secondaryButtonText: {
+        color: Palette.indigo,
+        fontSize: 14,
+        fontWeight: '800',
+    },
+    totalBox: {
+        alignItems: 'center',
+        backgroundColor: Palette.indigoSoft,
+        borderColor: '#D9DCFF',
+        borderRadius: 16,
+        borderWidth: 1,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+    },
+    totalLabel: {
+        color: Palette.inkSoft,
+        fontSize: 14,
+        fontWeight: '700',
+    },
+    total: {
+        color: Palette.indigo,
+        fontSize: 20,
+        fontWeight: '800',
+    },
+    switchCopy: {
+        flex: 1,
+        gap: 3,
+    },
+    switchHint: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+    },
+    resultWrap: {
+        gap: 10,
+    },
 });

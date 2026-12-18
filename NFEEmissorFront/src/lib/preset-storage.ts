@@ -1,10 +1,10 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-import type { PresetCatalog } from '@/types/preset';
+import { cloneDefaultPresetCatalog, isEmptyCatalog } from '@/lib/preset-defaults';
+import type { PresetCatalog, ServicePreset } from '@/types/preset';
 
 const STORAGE_PREFIX = 'nfe.presets.';
-const emptyCatalog: PresetCatalog = { notes: [], recipients: [], products: [] };
 
 async function getValue(key: string): Promise<string | null> {
   if (Platform.OS !== 'web') return SecureStore.getItemAsync(key);
@@ -19,13 +19,29 @@ async function setValue(key: string, value: string): Promise<void> {
   if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
 }
 
+function parseServicePresets(value: unknown): ServicePreset[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map((preset) => ({
+    id: String(preset.id ?? Date.now()),
+    name: String(preset.name ?? 'Serviço importado'),
+    descricao: String(preset.descricao ?? ''),
+    itemListaServico: String(preset.itemListaServico ?? ''),
+    codigoTributacaoMunicipio: String(preset.codigoTributacaoMunicipio ?? ''),
+    localPrestacao: String(preset.localPrestacao ?? ''),
+    aliquotaIss: String(preset.aliquotaIss ?? ''),
+    issRetido: Boolean(preset.issRetido),
+    informacoesAdicionais: String(preset.informacoesAdicionais ?? ''),
+  }));
+}
+
 export async function loadPresetCatalog(userId: string): Promise<PresetCatalog> {
   const value = await getValue(`${STORAGE_PREFIX}${userId}`);
-  if (!value) return emptyCatalog;
+  if (!value) return cloneDefaultPresetCatalog();
   try {
     const parsed: unknown = JSON.parse(value);
     if (Array.isArray(parsed)) {
-      return {
+      const legacyCatalog: PresetCatalog = {
+        services: [],
         notes: parsed.map((preset) => ({
           id: String(preset.id ?? Date.now()),
           name: String(preset.name ?? 'Preset importado'),
@@ -57,13 +73,16 @@ export async function loadPresetCatalog(userId: string): Promise<PresetCatalog> 
           unidade: String(preset.unidade ?? 'UN'),
         })),
       };
+      return isEmptyCatalog(legacyCatalog) ? cloneDefaultPresetCatalog() : legacyCatalog;
     }
     const catalog = parsed as Partial<PresetCatalog>;
-    return {
+    const parsedCatalog: PresetCatalog = {
+      services: parseServicePresets(catalog.services) ?? cloneDefaultPresetCatalog().services,
       notes: Array.isArray(catalog.notes) ? catalog.notes : [],
       recipients: Array.isArray(catalog.recipients) ? catalog.recipients : [],
       products: Array.isArray(catalog.products) ? catalog.products : [],
     };
+    return isEmptyCatalog(parsedCatalog) ? cloneDefaultPresetCatalog() : parsedCatalog;
   } catch {
     throw new Error('Não foi possível ler os presets salvos.');
   }

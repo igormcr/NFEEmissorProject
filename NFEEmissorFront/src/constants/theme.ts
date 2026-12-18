@@ -1,19 +1,70 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Below are the colors that are used in the app. The palette is shared by the
+ * redesigned screens and the themed components.
  */
 
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
+export const Palette = {
+  background: '#F4F5FB',
+  backgroundAlt: '#ECEFFB',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F8F9FE',
+  border: '#E4E8F5',
+  borderStrong: '#D5DBEE',
+  ink: '#141B34',
+  inkSoft: '#475069',
+  muted: '#7C86A2',
+  white: '#FFFFFF',
+
+  indigo: '#4F46E5',
+  indigoDark: '#3730A3',
+  violet: '#7C3AED',
+  purple: '#9333EA',
+  fuchsia: '#C026D3',
+  pink: '#EC4899',
+  rose: '#F43F5E',
+  coral: '#FB7185',
+  orange: '#F97316',
+  amber: '#F59E0B',
+  yellow: '#FACC15',
+  lime: '#84CC16',
+  emerald: '#10B981',
+  green: '#059669',
+  teal: '#14B8A6',
+  cyan: '#06B6D4',
+  sky: '#0EA5E9',
+  blue: '#3B82F6',
+
+  indigoSoft: '#EEF0FF',
+  violetSoft: '#F3EEFF',
+  pinkSoft: '#FDF0F7',
+  roseSoft: '#FFEFF2',
+  orangeSoft: '#FFF3E8',
+  amberSoft: '#FFF7E5',
+  emeraldSoft: '#E7FAF2',
+  greenSoft: '#E8F8EF',
+  tealSoft: '#E6FAF8',
+  skySoft: '#E6F5FF',
+  blueSoft: '#EAF2FF',
+
+  success: '#059669',
+  warning: '#D97706',
+  danger: '#DC2626',
+  dangerSoft: '#FFE9E9',
+} as const;
+
+export type GradientColors = readonly [string, string, ...string[]];
+
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: Palette.ink,
+    background: Palette.background,
+    backgroundElement: Palette.surface,
+    backgroundSelected: Palette.indigoSoft,
+    textSecondary: Palette.inkSoft,
   },
   dark: {
     text: '#ffffff',
