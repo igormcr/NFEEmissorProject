@@ -172,9 +172,9 @@ correspondente de NFe já existe.
 **Objetivo:** adaptar o app existente ao novo backend e ao contexto multi-cliente.
 
 - [ ] E6.1 Migrar `nfe-api.ts` para consumir o BFF; centralizar cliente HTTP (timeout, interceptors, erro padronizado)
-- [ ] E6.2 Transformar `certificate-storage.ts` em fluxo de upload + status; remover qualquer persistência local de certificado
+- [x] E6.2 Usar o BFF como fonte de verdade para upload e status do certificado; remover persistência local de metadados
 - [x] E6.3 Telas de login e sessão
-- [x] E6.4 Seletor de cliente ativo, sempre visível — seleção está disponível nos fluxos de emissão e certificado
+- [x] E6.4 Seletor de emitente — seleção está disponível nos fluxos de emissão e consulta
 - [ ] E6.5 Telas de cadastro (prestadores, tomadores, modelos)
 - [x] E6.6 Tela de emissão otimizada para celular (poucos campos, uso de modelos) — formulário de emissão NFe implementado; modelos reutilizáveis continuam pendentes
 - [ ] E6.7 Telas de consulta/histórico e de status, com estados de loading, vazio e erro

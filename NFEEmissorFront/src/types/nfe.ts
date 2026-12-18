@@ -1,5 +1,3 @@
-export type Ambiente = '1' | '2';
-
 export type Uf =
     | 'AC'
     | 'AL'
@@ -36,7 +34,7 @@ export type CertificateInfo = {
     cnpj: string | null;
     issuer: string | null;
     serialNumber: string | null;
-    clientId?: string | null;
+    clientId: string | null;
     clientName?: string | null;
     clientCnpj?: string | null;
     validFrom: string;
@@ -44,23 +42,7 @@ export type CertificateInfo = {
     status: 'active' | 'expired' | 'revoked';
 };
 
-export type Client = {
-    id: string;
-    legalName: string;
-    tradeName: string | null;
-    cnpj: string;
-    stateRegistration: string | null;
-    municipalRegistration: string | null;
-    taxRegime: string | null;
-    certificateId: string | null;
-    address: EnderecoRequest;
-};
-
-export type ApiResponse<T = unknown> = {
-    data?: T;
-    status?: number;
-    message?: string;
-};
+export type Emitter = Client;
 
 export type EnderecoRequest = {
     logradouro: string;
@@ -76,79 +58,24 @@ export type EnderecoRequest = {
     telefone?: string;
 };
 
-export type DestinatarioRequest = {
-    cnpjCpf?: string;
-    nomeRazaoSocial: string;
-    indicadorIe: string;
-    endereco: EnderecoRequest;
-};
-
-export type ItemNfeRequest = {
-    codigo: string;
-    descricao: string;
-    quantidade: number;
-    valorUnitario: number;
-    valorTotal: number;
-};
-
-export type EmitirRequest = {
-    ambiente: Ambiente;
-    uf: Uf;
-    cnpjEmitente: string;
-    naturezaOperacao: string;
-    modelo: string;
-    serie: string;
-    numeroNfe: number;
-    dataEmissao: string;
-    valorTotal: number;
-    destinatario: DestinatarioRequest;
-    itens: ItemNfeRequest[];
-};
-
-export type StatusResponse = {
-    correlationId?: string;
-    status?: string;
-    message?: string;
-    [key: string]: unknown;
-};
-
-export type ConsultaRequest = {
-    chave: string;
-    uf: Uf;
-    ambiente: Ambiente;
-};
-
-export type CancelarRequest = {
-    ambiente: Ambiente;
-    uf: Uf;
-    chaveAcesso: string;
-    cnpjEmitente: string;
-    protocoloAutorizacao: string;
-    justificativa: string;
-};
-
-export type CartaCorrecaoRequest = {
-    ambiente: Ambiente;
-    uf: Uf;
-    chaveAcesso: string;
-    cnpjEmitente: string;
-    correcao: string;
-    sequenciaEvento?: number;
-};
-
-export type InutilizarRequest = {
-    ambiente: Ambiente;
-    uf: Uf;
-    cnpjEmitente: string;
-    ano: string;
-    serie: string;
-    numeroInicial: number;
-    numeroFinal: number;
-    justificativa: string;
-    modelo?: string;
+export type Client = {
+    id: string;
+    legalName: string;
+    tradeName: string | null;
+    cnpj: string;
+    stateRegistration: string | null;
+    municipalRegistration: string | null;
+    taxRegime: string | null;
+    nfseSerie: string | null;
+    regimeSimplesNacional: string | null;
+    regimeEspecialTributacao: string | null;
+    certificateId: string | null;
+    address: EnderecoRequest;
 };
 
 export type NfseAmbiente = 'homologacao' | 'producao';
+
+export type TributacaoIss = '1' | '2' | '3' | '4';
 
 export type EmitirNfseRequest = {
     ambiente: NfseAmbiente;
@@ -163,15 +90,24 @@ export type EmitirNfseRequest = {
         email?: string;
         codigoMunicipio?: string;
     };
+    dataCompetencia: string;
     servico: {
+        codigoMunicipioPrestacao: string;
+        codigoTributacaoNacional: string;
         codigoTributacaoMunicipio?: string;
-        itemListaServico?: string;
         descricao: string;
         valor: number;
-        aliquotaIss?: number;
-        issRetido?: boolean;
+        aliquotaIssPercentual?: number;
+        tributacaoIss: TributacaoIss;
+        issRetido: boolean;
     };
     referencia?: string;
+};
+
+export type CancelarNfseRequest = {
+    ambiente: NfseAmbiente;
+    identificador: string;
+    justificativa: string;
 };
 
 export type NfseProviderResponse = {

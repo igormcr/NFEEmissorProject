@@ -1,34 +1,12 @@
-export type NotePreset = {
-  id: string;
-  name: string;
-  naturezaOperacao: string;
-  informacoesAdicionais: string;
-};
+import type { TributacaoIss } from '@/types/nfe';
 
 export type RecipientPreset = {
   id: string;
   name: string;
   document: string;
-  recipientName: string;
+  razaoSocial: string;
   email: string;
-  ie: string;
-  street: string;
-  number: string;
-  neighborhood: string;
-  cityCode: string;
-  city: string;
-  uf: string;
-  cep: string;
-};
-
-export type ProductPreset = {
-  id: string;
-  name: string;
-  codigo: string;
-  descricao: string;
-  ncm: string;
-  cfop: string;
-  unidade: string;
+  codigoMunicipio: string;
 };
 
 export type ServicePreset = {
@@ -36,16 +14,17 @@ export type ServicePreset = {
   name: string;
   descricao: string;
   itemListaServico: string;
+  codigoTributacaoNacional: string;
+  codigoMunicipioPrestacao: string;
   codigoTributacaoMunicipio: string;
   localPrestacao: string;
   aliquotaIss: string;
   issRetido: boolean;
+  tributacaoIss: TributacaoIss;
   informacoesAdicionais: string;
 };
 
 export type PresetCatalog = {
   services: ServicePreset[];
-  notes: NotePreset[];
   recipients: RecipientPreset[];
-  products: ProductPreset[];
 };

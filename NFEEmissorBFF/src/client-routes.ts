@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import { AppDataSource } from "./data-source.js";
+import { Certificate } from "./entities/Certificate.js";
 import { Client } from "./entities/Client.js";
 import { getAuthenticatedUserId } from "./auth.js";
 
@@ -20,6 +21,9 @@ function publicClient(client: Client) {
         stateRegistration: client.stateRegistration,
         municipalRegistration: client.municipalRegistration,
         taxRegime: client.taxRegime,
+        nfseSerie: client.nfseSerie,
+        regimeSimplesNacional: client.regimeSimplesNacional,
+        regimeEspecialTributacao: client.regimeEspecialTributacao,
         certificateId: client.certificateId,
         address,
         createdAt: client.createdAt,
@@ -28,13 +32,41 @@ function publicClient(client: Client) {
 }
 
 function readClientBody(request: Request) {
-    const { legalName, tradeName, cnpj, stateRegistration, municipalRegistration, taxRegime, certificateId, address } =
+    const {
+        legalName,
+        tradeName,
+        cnpj,
+        stateRegistration,
+        municipalRegistration,
+        taxRegime,
+        nfseSerie,
+        regimeSimplesNacional,
+        regimeEspecialTributacao,
+        address,
+    } =
         request.body ?? {};
     if (typeof legalName !== "string" || !legalName.trim() || typeof cnpj !== "string" || !cnpj.trim()) {
         throw new Error("legalName and cnpj are required");
     }
     if (!address || typeof address !== "object" || Array.isArray(address)) {
         throw new Error("address is required");
+    }
+    const municipalityCode = (address as Record<string, unknown>).codigoMunicipio;
+    if (municipalityCode !== undefined && municipalityCode !== "" &&
+        (typeof municipalityCode !== "string" || !/^\d{7}$/.test(municipalityCode.trim()))) {
+        throw new Error("address.codigoMunicipio must contain 7 IBGE digits");
+    }
+    const normalizedSerie = typeof nfseSerie === "string" ? nfseSerie.trim() || null : null;
+    const normalizedSimples = typeof regimeSimplesNacional === "string" ? regimeSimplesNacional.trim() || null : null;
+    const normalizedEspecial = typeof regimeEspecialTributacao === "string" ? regimeEspecialTributacao.trim() || null : null;
+    if (normalizedSerie !== null && !/^\d{1,5}$/.test(normalizedSerie)) {
+        throw new Error("nfseSerie must contain 1 to 5 digits");
+    }
+    if (normalizedSimples !== null && !["1", "2", "3"].includes(normalizedSimples)) {
+        throw new Error("regimeSimplesNacional must be 1, 2 or 3");
+    }
+    if (normalizedEspecial !== null && !["0", "1", "2", "3", "4", "5", "6", "9"].includes(normalizedEspecial)) {
+        throw new Error("regimeEspecialTributacao has an invalid value");
     }
 
     return {
@@ -44,9 +76,15 @@ function readClientBody(request: Request) {
         stateRegistration: typeof stateRegistration === "string" ? stateRegistration.trim() || null : null,
         municipalRegistration: typeof municipalRegistration === "string" ? municipalRegistration.trim() || null : null,
         taxRegime: typeof taxRegime === "string" ? taxRegime.trim() || null : null,
-        certificateId: typeof certificateId === "string" ? certificateId.trim() || null : null,
+        nfseSerie: normalizedSerie,
+        regimeSimplesNacional: normalizedSimples,
+        regimeEspecialTributacao: normalizedEspecial,
         addressJson: JSON.stringify(address),
     };
+}
+
+function inputErrorStatus(message: string): number {
+    return /required|must|invalid/i.test(message) ? 400 : 500;
 }
 
 export async function listClients(request: Request, response: Response) {
@@ -74,7 +112,7 @@ export async function createClient(request: Request, response: Response) {
         response.status(201).json(publicClient(saved));
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not create client";
-        response.status(message.includes("required") ? 400 : 500).json({ message });
+        response.status(inputErrorStatus(message)).json({ message });
     }
 }
 
@@ -96,7 +134,7 @@ export async function updateClient(request: Request, response: Response) {
         response.json(publicClient(await repository.save(client)));
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not update client";
-        response.status(message.includes("required") ? 400 : 500).json({ message });
+        response.status(inputErrorStatus(message)).json({ message });
     }
 }
 
@@ -108,8 +146,15 @@ export async function deleteClient(request: Request, response: Response) {
             response.status(400).json({ message: "Invalid client id" });
             return;
         }
-        const result = await AppDataSource.getRepository(Client).delete({ id, userId });
-        if (!result.affected) {
+        const deleted = await AppDataSource.transaction(async (manager) => {
+            const clientRepository = manager.getRepository(Client);
+            const client = await clientRepository.findOne({ where: { id, userId } });
+            if (!client) return false;
+            await manager.getRepository(Certificate).delete({ userId, clientId: id });
+            await clientRepository.delete({ id, userId });
+            return true;
+        });
+        if (!deleted) {
             response.status(404).json({ message: "Client not found" });
             return;
         }

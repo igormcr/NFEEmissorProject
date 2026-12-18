@@ -1,8 +1,8 @@
 # NFEEmissorNFSe
 
 Serviço Node.js separado para integrar a aplicação ao Sistema Nacional da
-NFS-e. O projeto não altera o emissor de NF-e (`NFEEmissorBFF`) e mantém o
-provedor da NFS-e atrás de um adaptador configurável.
+NFS-e. O BFF (`NFEEmissorBFF`) é a única camada que fala com este serviço, e o
+provedor da NFS-e fica atrás de um adaptador configurável.
 
 ## Estado atual
 
@@ -14,44 +14,42 @@ Este serviço implementa:
 - transporte HTTPS com mTLS usando o certificado A1 selecionado pelo BFF;
 - helper para o envelope SEFIN em JSON com `dpsXmlGZipB64` (GZIP + Base64);
 - tratamento explícito de timeout, respostas inválidas e erros upstream.
-- gerador e assinatura XMLDSig para uma fixture fictícia, com teste offline;
-- validação da fixture assinada contra o XSD DPS v1.01.
+- geração e assinatura XMLDSig de DPS v1.01 no fluxo de emissão;
+- seleção de endpoint/rota separada por ambiente;
 
-O gerador/assinador atual é um incremento de desenvolvimento, não uma
-implementação fiscal pronta. A emissão e o cancelamento continuam retornando
-`501`; o serviço não envia o contrato interno como se fosse uma DPS. Ainda
-faltam validar os dados e regras fiscais do contribuinte, confirmar as regras
-oficiais de XMLDSig para a versão vigente, implementar numeração persistente e
-concluir os fluxos SEFIN.
+A emissão agora monta a DPS, assina o elemento `infDPS`, comprime o XML assinado
+em GZIP/Base64 e envia ao endpoint SEFIN configurado para o ambiente selecionado.
+O cancelamento continua desabilitado. O sucesso dos testes offline não comprova
+aceitação fiscal: antes de homologar, confirme a versão de leiaute/XSD, regras
+de XMLDSig, dados fiscais e rotas vigentes para o município e contribuinte.
 
 ## XSD oficial da NFS-e Nacional
 
-Os XSDs genéricos da NFS-e Nacional, versão 1.01, estão em
-[`schemas/national-v1.01`](./schemas/national-v1.01). Foram obtidos do pacote
-oficial publicado na página de [documentação técnica atual](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual):
+O diretório [`schemas/national-v1.01`](./schemas/national-v1.01) contém arquivos
+XSD associados à documentação técnica da NFS-e Nacional. Consulte a página de
+[documentação técnica atual](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual)
+para obter a versão vigente:
 
 [`esquemas-xsd-v1.01-20260209.zip`](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.01-20260209.zip)
 
-O pacote inclui os esquemas de DPS, NFS-e, eventos, pedidos de registro,
-tipos simples/complexos e XMLDSig. Ele é diferente dos esquemas da **NFS-e
-Via** (transporte rodoviário), disponíveis em outra página do portal.
+Os arquivos locais estão inconsistentes: há referências cujo nome não
+corresponde ao conteúdo e namespaces esperados. Não os use para declarar
+conformidade até substituir e validar o pacote completo. Os XSDs também não
+substituem regras fiscais e anexos de domínio.
 
-Use os arquivos para validar o XML e orientar o gerador/assinador. A presença
-do XSD não substitui as regras do manual, anexos de domínio, validações
-tributárias nem a conferência de atualizações publicadas pelo portal.
-
-Para executar a geração, assinatura, teste criptográfico e validação XSD da
-fixture fictícia:
+Para executar a geração, assinatura e teste criptográfico offline da fixture:
 
 ```powershell
 npm test
 npm run validate:xsd
 ```
 
-O comando `validate:xsd` usa um certificado autoassinado temporário e remove
-os arquivos temporários ao terminar. Ele valida a estrutura da fixture, mas
-não envia nada à SEFIN nem demonstra aceitação fiscal/homologação. Não use
-essa fixture ou o certificado temporário para emissão real.
+Os testes offline usam um certificado autoassinado e não enviam nada à SEFIN.
+No estado atual, `npm run validate:xsd` falha porque os arquivos XSD locais têm
+inconsistências de nomes/namespace; portanto, não considere a fixture validada
+contra o schema oficial até substituir e conferir o pacote XSD. Isso também não
+demonstra aceitação fiscal/homologação. Não use a fixture ou seu certificado
+temporário para emissão real.
 
 ## Execução
 
@@ -75,9 +73,21 @@ Rotas:
 - `GET /api/v1/nfse/status/:id`
 - `POST /api/v1/nfse/cancelar`
 
-Para consulta, o serviço recebe o PFX do BFF somente durante a chamada e usa
-o certificado no handshake mTLS. O certificado nunca é enviado pelo Front nem
-persistido neste serviço.
+Configure no `.env` endpoints distintos:
+
+```env
+NFSE_API_HOMOLOGACAO_BASE_URL=https://sefin.producaorestrita.nfse.gov.br/SefinNacional
+NFSE_API_HOMOLOGACAO_EMIT_PATH=/nfse
+NFSE_API_HOMOLOGACAO_STATUS_PATH_TEMPLATE=/nfse/{id}
+NFSE_API_PRODUCAO_BASE_URL=
+NFSE_API_PRODUCAO_EMIT_PATH=/nfse
+NFSE_API_PRODUCAO_STATUS_PATH_TEMPLATE=/nfse/{id}
+```
+
+O serviço exige HTTPS e mTLS. Configure a URL de produção somente após confirmar
+o endpoint, a versão do leiaute e as rotas na documentação oficial vigente. O
+certificado A1 é recebido do BFF apenas durante a chamada e não é persistido
+neste serviço.
 
 ## Integração com o Front e o BFF
 
@@ -103,8 +113,10 @@ Configure a mesma chave no `.env` deste projeto:
 NFSE_INTERNAL_API_KEY=uma-chave-local
 ```
 
-Depois de autenticar no Front e cadastrar um cliente com inscrição municipal
-e código IBGE do município no endereço, use `emitirNfse` do cliente
+Depois de autenticar no Front, configure no perfil do cliente a inscrição
+municipal, código IBGE do município emissor, série da DPS, regime do Simples e
+regime especial. O BFF aloca o número da DPS em SQL Server de forma persistente,
+por cliente/ambiente/série. Use `emitirNfse` do cliente
 `NFEEmissorFront/src/lib/nfe-api.ts`. O BFF seleciona o cliente por
 `X-Client-Id` e substitui os dados do prestador pelos dados cadastrados.
 
@@ -119,17 +131,20 @@ Exemplo de corpo enviado ao BFF:
     "email": "teste@example.com"
   },
   "servico": {
-    "itemListaServico": "12.07",
+    "codigoMunicipioPrestacao": "3304557",
+    "codigoTributacaoNacional": "120701",
     "descricao": "Apresentação musical em ambiente de homologação",
     "valor": 100,
-    "aliquotaIss": 0.02,
+    "aliquotaIssPercentual": 2,
+    "tributacaoIss": "1",
     "issRetido": false
-  }
+  },
+  "dataCompetencia": "2026-12-17"
 }
 ```
 
-O endpoint de emissão continua retornando `501` até a implementação e
-validação fiscal do fluxo completo de geração, assinatura e envio da DPS. A
-consulta pode ser testada com uma chave de acesso válida e certificado
-habilitado no ambiente restrito. O contrato de DPS/eventos deve seguir o XSD
-vigente, não apenas o manual v1.2 de 2025.
+O código de tributação nacional deve ser o código de seis dígitos da tabela
+vigente; ele não é inferido automaticamente do item da lista da LC 116. O campo
+de enquadramento do ISS segue os códigos do XSD. A resposta de emissão deve
+conter chave de acesso/identificador da NFS-e. Não use dados fiscais fictícios
+para tentar uma emissão no servidor restrito.

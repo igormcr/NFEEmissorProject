@@ -6,6 +6,9 @@ export type EmitirNfseRequest = {
         cnpj: string;
         inscricaoMunicipal: string;
         codigoMunicipio: string;
+        nome: string;
+        regimeSimplesNacional: RegimeSimplesNacional;
+        regimeEspecialTributacao: RegimeEspecialTributacao;
     };
     tomador: {
         documento?: string;
@@ -14,15 +17,25 @@ export type EmitirNfseRequest = {
         codigoMunicipio?: string;
     };
     servico: {
+        codigoMunicipioPrestacao: string;
+        codigoTributacaoNacional: string;
         codigoTributacaoMunicipio?: string;
-        itemListaServico?: string;
         descricao: string;
         valor: number;
-        aliquotaIss?: number;
-        issRetido?: boolean;
+        aliquotaIssPercentual?: number;
+        tributacaoIss: "1" | "2" | "3" | "4";
+        issRetido: boolean;
+    };
+    dps: {
+        serie: string;
+        numero: string;
+        dataCompetencia: string;
     };
     referencia?: string;
 };
+
+export type RegimeSimplesNacional = "1" | "2" | "3";
+export type RegimeEspecialTributacao = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "9";
 
 export type CancelarNfseRequest = {
     ambiente: Ambiente;

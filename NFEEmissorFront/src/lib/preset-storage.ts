@@ -2,7 +2,8 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { cloneDefaultPresetCatalog, isEmptyCatalog } from '@/lib/preset-defaults';
-import type { PresetCatalog, ServicePreset } from '@/types/preset';
+import type { TributacaoIss } from '@/types/nfe';
+import type { PresetCatalog, RecipientPreset, ServicePreset } from '@/types/preset';
 
 const STORAGE_PREFIX = 'nfe.presets.';
 
@@ -19,19 +20,48 @@ async function setValue(key: string, value: string): Promise<void> {
   if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+function parseTributacaoIss(value: unknown): TributacaoIss {
+  return value === '2' || value === '3' || value === '4' ? value : '1';
+}
+
 function parseServicePresets(value: unknown): ServicePreset[] | null {
   if (!Array.isArray(value)) return null;
-  return value.map((preset) => ({
-    id: String(preset.id ?? Date.now()),
-    name: String(preset.name ?? 'Serviço importado'),
-    descricao: String(preset.descricao ?? ''),
-    itemListaServico: String(preset.itemListaServico ?? ''),
-    codigoTributacaoMunicipio: String(preset.codigoTributacaoMunicipio ?? ''),
-    localPrestacao: String(preset.localPrestacao ?? ''),
-    aliquotaIss: String(preset.aliquotaIss ?? ''),
-    issRetido: Boolean(preset.issRetido),
-    informacoesAdicionais: String(preset.informacoesAdicionais ?? ''),
-  }));
+  return value.map((item) => {
+    const preset = asRecord(item);
+    return {
+      id: String(preset.id ?? Date.now()),
+      name: String(preset.name ?? 'Serviço importado'),
+      descricao: String(preset.descricao ?? ''),
+      itemListaServico: String(preset.itemListaServico ?? ''),
+      codigoTributacaoNacional: String(preset.codigoTributacaoNacional ?? ''),
+      codigoMunicipioPrestacao: String(preset.codigoMunicipioPrestacao ?? ''),
+      codigoTributacaoMunicipio: String(preset.codigoTributacaoMunicipio ?? ''),
+      localPrestacao: String(preset.localPrestacao ?? ''),
+      aliquotaIss: String(preset.aliquotaIss ?? ''),
+      issRetido: Boolean(preset.issRetido),
+      tributacaoIss: parseTributacaoIss(preset.tributacaoIss),
+      informacoesAdicionais: String(preset.informacoesAdicionais ?? ''),
+    };
+  });
+}
+
+function parseRecipientPresets(value: unknown): RecipientPreset[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map((item) => {
+    const preset = asRecord(item);
+    return {
+      id: String(preset.id ?? Date.now()),
+      name: String(preset.name ?? 'Tomador importado'),
+      document: String(preset.document ?? ''),
+      razaoSocial: String(preset.razaoSocial ?? preset.recipientName ?? ''),
+      email: String(preset.email ?? ''),
+      codigoMunicipio: String(preset.codigoMunicipio ?? preset.cityCode ?? ''),
+    };
+  });
 }
 
 export async function loadPresetCatalog(userId: string): Promise<PresetCatalog> {
@@ -40,47 +70,30 @@ export async function loadPresetCatalog(userId: string): Promise<PresetCatalog> 
   try {
     const parsed: unknown = JSON.parse(value);
     if (Array.isArray(parsed)) {
+      const legacyRecipients = parsed
+        .map((item) => asRecord(item))
+        .filter((preset) => preset.recipient)
+        .map((preset) => {
+          const recipient = asRecord(preset.recipient);
+          return {
+            id: `${String(preset.id ?? Date.now())}-recipient`,
+            name: String(preset.name ?? 'Tomador importado'),
+            document: String(recipient.document ?? ''),
+            razaoSocial: String(recipient.name ?? ''),
+            email: String(recipient.email ?? ''),
+            codigoMunicipio: String(recipient.cityCode ?? ''),
+          };
+        });
       const legacyCatalog: PresetCatalog = {
         services: [],
-        notes: parsed.map((preset) => ({
-          id: String(preset.id ?? Date.now()),
-          name: String(preset.name ?? 'Preset importado'),
-          naturezaOperacao: String(preset.naturezaOperacao ?? ''),
-          informacoesAdicionais: String(preset.informacoesAdicionais ?? ''),
-        })),
-        recipients: parsed.filter((preset) => preset.recipient).map((preset) => ({
-          id: `${String(preset.id ?? Date.now())}-recipient`,
-          name: String(preset.name ?? 'Destinatário importado'),
-          document: String(preset.recipient.document ?? ''),
-          recipientName: String(preset.recipient.name ?? ''),
-          email: String(preset.recipient.email ?? ''),
-          ie: String(preset.recipient.ie ?? ''),
-          street: String(preset.recipient.street ?? ''),
-          number: String(preset.recipient.number ?? ''),
-          neighborhood: String(preset.recipient.neighborhood ?? ''),
-          cityCode: String(preset.recipient.cityCode ?? ''),
-          city: String(preset.recipient.city ?? ''),
-          uf: String(preset.recipient.uf ?? ''),
-          cep: String(preset.recipient.cep ?? ''),
-        })),
-        products: parsed.map((preset) => ({
-          id: `${String(preset.id ?? Date.now())}-product`,
-          name: String(preset.name ?? 'Produto importado'),
-          codigo: '1',
-          descricao: String(preset.descricao ?? ''),
-          ncm: String(preset.ncm ?? ''),
-          cfop: String(preset.cfop ?? '5102'),
-          unidade: String(preset.unidade ?? 'UN'),
-        })),
+        recipients: legacyRecipients,
       };
       return isEmptyCatalog(legacyCatalog) ? cloneDefaultPresetCatalog() : legacyCatalog;
     }
-    const catalog = parsed as Partial<PresetCatalog>;
+    const catalog = asRecord(parsed);
     const parsedCatalog: PresetCatalog = {
       services: parseServicePresets(catalog.services) ?? cloneDefaultPresetCatalog().services,
-      notes: Array.isArray(catalog.notes) ? catalog.notes : [],
-      recipients: Array.isArray(catalog.recipients) ? catalog.recipients : [],
-      products: Array.isArray(catalog.products) ? catalog.products : [],
+      recipients: parseRecipientPresets(catalog.recipients) ?? cloneDefaultPresetCatalog().recipients,
     };
     return isEmptyCatalog(parsedCatalog) ? cloneDefaultPresetCatalog() : parsedCatalog;
   } catch {

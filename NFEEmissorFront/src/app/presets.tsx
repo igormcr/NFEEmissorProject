@@ -1,28 +1,42 @@
 import { Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Badge } from '@/components/ui/badge';
 import { ActionPill, AppButton } from '@/components/ui/button';
 import { PageHero } from '@/components/ui/page-hero';
 import { Screen } from '@/components/ui/screen';
 import { Card, SectionHeader } from '@/components/ui/surface';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { TextField } from '@/components/ui/text-field';
 import { Palette, type GradientColors } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
+import { Alert } from '@/lib/alert';
+import { formatCpfOrCnpj, isValidCpfOrCnpj } from '@/lib/emitter-readiness';
 import { mergeDefaultPresets } from '@/lib/preset-defaults';
 import { loadPresetCatalog, savePresetCatalog } from '@/lib/preset-storage';
-import type { NotePreset, PresetCatalog, ProductPreset, RecipientPreset, ServicePreset } from '@/types/preset';
+import type { PresetCatalog, RecipientPreset, ServicePreset } from '@/types/preset';
 
-type PresetKind = 'services' | 'notes' | 'recipients' | 'products';
-type PresetForm = ServicePreset | NotePreset | RecipientPreset | ProductPreset;
+type PresetKind = 'services' | 'recipients';
+type PresetForm = ServicePreset | RecipientPreset;
 
-const emptyCatalog: PresetCatalog = { services: [], notes: [], recipients: [], products: [] };
+const emptyCatalog: PresetCatalog = { services: [], recipients: [] };
 const emptyForm = {
-  services: { id: '', name: '', descricao: '', itemListaServico: '', codigoTributacaoMunicipio: '', localPrestacao: '', aliquotaIss: '2', issRetido: false, informacoesAdicionais: '' },
-  notes: { id: '', name: '', naturezaOperacao: 'Prestação de serviços', informacoesAdicionais: '' },
-  recipients: { id: '', name: '', document: '', recipientName: '', email: '', ie: '', street: '', number: '', neighborhood: '', cityCode: '', city: '', uf: '', cep: '' },
-  products: { id: '', name: '', codigo: '1', descricao: '', ncm: '', cfop: '5102', unidade: 'UN' },
+  services: {
+    id: '',
+    name: '',
+    descricao: '',
+    itemListaServico: '',
+    codigoTributacaoNacional: '',
+    codigoMunicipioPrestacao: '',
+    codigoTributacaoMunicipio: '',
+    localPrestacao: '',
+    aliquotaIss: '2',
+    issRetido: false,
+    tributacaoIss: '1' as const,
+    informacoesAdicionais: '',
+  },
+  recipients: { id: '', name: '', document: '', razaoSocial: '', email: '', codigoMunicipio: '' },
 } satisfies { [K in PresetKind]: PresetForm };
 
 const kindTabs: {
@@ -44,15 +58,6 @@ const kindTabs: {
     formLabel: 'serviço (NFS-e)',
   },
   {
-    key: 'notes',
-    label: 'Dados da nota',
-    icon: '📋',
-    color: Palette.indigo,
-    soft: Palette.indigoSoft,
-    gradient: ['#4F46E5', '#7C3AED', '#EC4899'],
-    formLabel: 'dados da nota',
-  },
-  {
     key: 'recipients',
     label: 'Tomador',
     icon: '👤',
@@ -61,19 +66,10 @@ const kindTabs: {
     gradient: ['#0EA5E9', '#3B82F6', '#4F46E5'],
     formLabel: 'tomador',
   },
-  {
-    key: 'products',
-    label: 'Produto',
-    icon: '📦',
-    color: Palette.emerald,
-    soft: Palette.emeraldSoft,
-    gradient: ['#059669', '#10B981', '#0EA5E9'],
-    formLabel: 'produto',
-  },
 ];
 
-function Input({ label, value, onChangeText, multiline = false }: { label: string; value: string; onChangeText: (value: string) => void; multiline?: boolean }) {
-  return <TextField label={label} value={value} onChangeText={onChangeText} multiline={multiline} />;
+function Input({ label, value, onChangeText, multiline = false, required = false }: { label: string; value: string; onChangeText: (value: string) => void; multiline?: boolean; required?: boolean }) {
+  return <TextField label={label} value={value} onChangeText={onChangeText} multiline={multiline} required={required} />;
 }
 
 export default function PresetsScreen() {
@@ -82,12 +78,13 @@ export default function PresetsScreen() {
   const [kind, setKind] = useState<PresetKind>('services');
   const [form, setForm] = useState<PresetForm>(emptyForm.services);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; tone: 'error' | 'success' } | null>(null);
 
   useFocusEffect(useCallback(() => {
     if (!user) return undefined;
     let active = true;
     loadPresetCatalog(user.id).then((value) => { if (active) setCatalog(value); })
-      .catch((error) => Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível carregar os presets.'));
+      .catch((error) => setNotice({ message: error instanceof Error ? error.message : 'Não foi possível carregar os presets.', tone: 'error' }));
     return () => { active = false; };
   }, [user]));
 
@@ -100,9 +97,31 @@ export default function PresetsScreen() {
   const updateForm = (field: string, value: string | boolean) => setForm((current) => ({ ...current, [field]: value }));
 
   const handleSave = async () => {
+    setNotice(null);
     if (!user || !form.name.trim()) {
-      Alert.alert('Dados obrigatórios', 'Informe um nome para o preset.');
+      setNotice({ message: 'Informe um nome para o preset.', tone: 'error' });
       return;
+    }
+    if (kind === 'services') {
+      const service = form as ServicePreset;
+      if (!service.descricao.trim() || !service.codigoTributacaoNacional.trim() || !service.codigoMunicipioPrestacao.trim()) {
+        setNotice({ message: 'Preencha a descrição do serviço e os códigos de tributação nacional e município (IBGE).', tone: 'error' });
+        return;
+      }
+      if (!/^\d{6}$/.test(service.codigoTributacaoNacional.trim()) || !/^\d{7}$/.test(service.codigoMunicipioPrestacao.trim())) {
+        setNotice({ message: 'O código de tributação nacional deve ter 6 dígitos e o código IBGE, 7 dígitos.', tone: 'error' });
+        return;
+      }
+    } else {
+      const recipient = form as RecipientPreset;
+      if (!recipient.razaoSocial.trim()) {
+        setNotice({ message: 'Informe o nome ou a razão social do tomador.', tone: 'error' });
+        return;
+      }
+      if (recipient.document.trim() && !isValidCpfOrCnpj(recipient.document)) {
+        setNotice({ message: 'Informe um CPF ou CNPJ válido para o tomador.', tone: 'error' });
+        return;
+      }
     }
     const nextPreset = { ...form, name: form.name.trim(), id: editingId ?? `${Date.now()}` } as PresetForm;
     const nextCatalog = {
@@ -116,9 +135,9 @@ export default function PresetsScreen() {
       setCatalog(nextCatalog);
       setEditingId(null);
       setForm({ ...emptyForm[kind] });
-      Alert.alert('Preset salvo', 'Ele já estará disponível na tela de emissão.');
+      setNotice({ message: 'Preset salvo. Ele já está disponível na tela de emissão.', tone: 'success' });
     } catch (error) {
-      Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível salvar o preset.');
+      setNotice({ message: error instanceof Error ? error.message : 'Não foi possível salvar o preset.', tone: 'error' });
     }
   };
 
@@ -132,9 +151,14 @@ export default function PresetsScreen() {
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Excluir', style: 'destructive', onPress: async () => {
         if (!user) return;
-        const nextCatalog = { ...catalog, [kind]: catalog[kind].filter((preset) => preset.id !== id) } as PresetCatalog;
-        await savePresetCatalog(user.id, nextCatalog);
-        setCatalog(nextCatalog);
+        try {
+          const nextCatalog = { ...catalog, [kind]: catalog[kind].filter((preset) => preset.id !== id) } as PresetCatalog;
+          await savePresetCatalog(user.id, nextCatalog);
+          setCatalog(nextCatalog);
+          setNotice({ message: 'Preset excluído.', tone: 'success' });
+        } catch (error) {
+          setNotice({ message: error instanceof Error ? error.message : 'Não foi possível excluir o preset.', tone: 'error' });
+        }
       } },
     ]);
   };
@@ -153,9 +177,9 @@ export default function PresetsScreen() {
             try {
               await savePresetCatalog(user.id, nextCatalog);
               setCatalog(nextCatalog);
-              Alert.alert('Presets restaurados', 'Os presets padrão já estão disponíveis na tela de emissão.');
+              setNotice({ message: 'Presets padrão restaurados.', tone: 'success' });
             } catch (error) {
-              Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível restaurar os presets.');
+              setNotice({ message: error instanceof Error ? error.message : 'Não foi possível restaurar os presets.', tone: 'error' });
             }
           },
         },
@@ -173,10 +197,11 @@ export default function PresetsScreen() {
       <PageHero
         eyebrow="Automação"
         title="Presets por bloco"
-        subtitle="Crie configurações independentes para reutilizar dados de serviços (NFS-e), nota, tomadores e produtos."
+        subtitle="Crie configurações independentes para reutilizar dados de serviços (NFS-e) e tomadores."
         icon="⚡"
         colors={['#7C3AED', '#C026D3', '#EC4899']}
       />
+      {notice ? <InlineNotice message={notice.message} tone={notice.tone} /> : null}
 
       <View style={styles.kindRow}>
         {kindTabs.map((tab) => {
@@ -218,18 +243,43 @@ export default function PresetsScreen() {
           softColor={activeTab.soft}
         />
 
-        <Input label="Nome do preset" value={form.name} onChangeText={(value) => updateForm('name', value)} />
+        <Input label="Nome do preset" required value={form.name} onChangeText={(value) => updateForm('name', value)} />
 
         {kind === 'services' && (
           <>
-            <Input label="Descrição do serviço" value={(form as ServicePreset).descricao} onChangeText={(value) => updateForm('descricao', value)} multiline />
+            <Input label="Descrição do serviço" required value={(form as ServicePreset).descricao} onChangeText={(value) => updateForm('descricao', value)} multiline />
             <View style={styles.row}>
               <Input label="Item da lista de serviço" value={(form as ServicePreset).itemListaServico} onChangeText={(value) => updateForm('itemListaServico', value)} />
+              <Input label="Código de tributação nacional (6 dígitos)" required value={(form as ServicePreset).codigoTributacaoNacional} onChangeText={(value) => updateForm('codigoTributacaoNacional', value)} />
+            </View>
+            <View style={styles.row}>
+              <Input label="Município da prestação (IBGE, 7 dígitos)" required value={(form as ServicePreset).codigoMunicipioPrestacao} onChangeText={(value) => updateForm('codigoMunicipioPrestacao', value)} />
               <Input label="Código de tributação municipal" value={(form as ServicePreset).codigoTributacaoMunicipio} onChangeText={(value) => updateForm('codigoTributacaoMunicipio', value)} />
             </View>
-            <Input label="Local da prestação" value={(form as ServicePreset).localPrestacao} onChangeText={(value) => updateForm('localPrestacao', value)} />
+            <Input label="Local da prestação (observação)" value={(form as ServicePreset).localPrestacao} onChangeText={(value) => updateForm('localPrestacao', value)} />
             <View style={styles.row}>
               <Input label="Alíquota ISS (%)" value={(form as ServicePreset).aliquotaIss} onChangeText={(value) => updateForm('aliquotaIss', value)} />
+            </View>
+            <View style={styles.choiceField}>
+              <Text style={styles.choiceLabel}>Enquadramento do ISS</Text>
+              <View style={styles.choiceGroup}>
+                {([
+                  ['1', 'Tributável'],
+                  ['2', 'Imunidade'],
+                  ['3', 'Exportação'],
+                  ['4', 'Não incidência'],
+                ] as const).map(([value, label]) => {
+                  const selected = (form as ServicePreset).tributacaoIss === value;
+                  return (
+                    <Pressable
+                      key={value}
+                      onPress={() => updateForm('tributacaoIss', value)}
+                      style={[styles.choiceButton, selected && { backgroundColor: activeTab.color, borderColor: activeTab.color }]}>
+                      <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
             <View style={styles.choiceField}>
               <Text style={styles.choiceLabel}>ISS retido pelo tomador</Text>
@@ -251,46 +301,14 @@ export default function PresetsScreen() {
           </>
         )}
 
-        {kind === 'notes' && (
-          <>
-            <Input label="Natureza da operação" value={(form as NotePreset).naturezaOperacao} onChangeText={(value) => updateForm('naturezaOperacao', value)} />
-            <Input label="Informações adicionais" value={(form as NotePreset).informacoesAdicionais} onChangeText={(value) => updateForm('informacoesAdicionais', value)} multiline />
-          </>
-        )}
-
-        {kind === 'products' && (
-          <>
-            <View style={styles.row}>
-              <Input label="Código" value={(form as ProductPreset).codigo} onChangeText={(value) => updateForm('codigo', value)} />
-              <Input label="Descrição" value={(form as ProductPreset).descricao} onChangeText={(value) => updateForm('descricao', value)} />
-            </View>
-            <View style={styles.row}>
-              <Input label="NCM" value={(form as ProductPreset).ncm} onChangeText={(value) => updateForm('ncm', value)} />
-              <Input label="CFOP" value={(form as ProductPreset).cfop} onChangeText={(value) => updateForm('cfop', value)} />
-            </View>
-            <Input label="Unidade" value={(form as ProductPreset).unidade} onChangeText={(value) => updateForm('unidade', value.toUpperCase())} />
-          </>
-        )}
-
         {kind === 'recipients' && (
           <>
-            <Input label="CPF ou CNPJ" value={(form as RecipientPreset).document} onChangeText={(value) => updateForm('document', value)} />
-            <Input label="Nome ou razão social" value={(form as RecipientPreset).recipientName} onChangeText={(value) => updateForm('recipientName', value)} />
+            <Input label="CPF ou CNPJ" value={(form as RecipientPreset).document} onChangeText={(value) => updateForm('document', formatCpfOrCnpj(value))} />
+            <Input label="Nome ou razão social" required value={(form as RecipientPreset).razaoSocial} onChangeText={(value) => updateForm('razaoSocial', value)} />
             <View style={styles.row}>
               <Input label="E-mail" value={(form as RecipientPreset).email} onChangeText={(value) => updateForm('email', value)} />
-              <Input label="Inscrição estadual" value={(form as RecipientPreset).ie} onChangeText={(value) => updateForm('ie', value)} />
+              <Input label="Código do município (IBGE)" value={(form as RecipientPreset).codigoMunicipio} onChangeText={(value) => updateForm('codigoMunicipio', value)} />
             </View>
-            <Input label="Logradouro" value={(form as RecipientPreset).street} onChangeText={(value) => updateForm('street', value)} />
-            <View style={styles.row}>
-              <Input label="Número" value={(form as RecipientPreset).number} onChangeText={(value) => updateForm('number', value)} />
-              <Input label="CEP" value={(form as RecipientPreset).cep} onChangeText={(value) => updateForm('cep', value)} />
-            </View>
-            <Input label="Bairro" value={(form as RecipientPreset).neighborhood} onChangeText={(value) => updateForm('neighborhood', value)} />
-            <View style={styles.row}>
-              <Input label="Cidade" value={(form as RecipientPreset).city} onChangeText={(value) => updateForm('city', value)} />
-              <Input label="UF" value={(form as RecipientPreset).uf} onChangeText={(value) => updateForm('uf', value.toUpperCase())} />
-            </View>
-            <Input label="Código do município" value={(form as RecipientPreset).cityCode} onChangeText={(value) => updateForm('cityCode', value)} />
           </>
         )}
 
@@ -332,12 +350,8 @@ export default function PresetsScreen() {
                 <Text style={styles.heading}>{preset.name}</Text>
                 <Text style={styles.detail}>
                   {kind === 'services'
-                    ? `Item ${(preset as ServicePreset).itemListaServico || '—'} · ${(preset as ServicePreset).aliquotaIss || '—'}% ISS${(preset as ServicePreset).issRetido ? ' · retido' : ''}`
-                    : kind === 'products'
-                      ? `CFOP ${(preset as ProductPreset).cfop}`
-                      : kind === 'notes'
-                        ? (preset as NotePreset).naturezaOperacao
-                        : (preset as RecipientPreset).recipientName}
+                    ? `Item ${(preset as ServicePreset).itemListaServico || '—'} · Cód. nacional ${(preset as ServicePreset).codigoTributacaoNacional || '—'} · ${(preset as ServicePreset).aliquotaIss || '—'}% ISS${(preset as ServicePreset).issRetido ? ' · retido' : ''}`
+                    : `${(preset as RecipientPreset).razaoSocial || 'Tomador sem nome'}${(preset as RecipientPreset).codigoMunicipio ? ` · IBGE ${(preset as RecipientPreset).codigoMunicipio}` : ''}`}
                 </Text>
               </View>
               <View style={styles.presetActions}>
@@ -410,6 +424,7 @@ const styles = StyleSheet.create({
   },
   choiceGroup: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   choiceButton: {

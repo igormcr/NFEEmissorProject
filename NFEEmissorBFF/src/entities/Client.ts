@@ -26,6 +26,15 @@ export class Client {
     @Column({ type: "nvarchar", length: 20, nullable: true })
     taxRegime!: string | null;
 
+    @Column({ type: "nvarchar", length: 5, nullable: true })
+    nfseSerie!: string | null;
+
+    @Column({ type: "nvarchar", length: 1, nullable: true })
+    regimeSimplesNacional!: string | null;
+
+    @Column({ type: "nvarchar", length: 1, nullable: true })
+    regimeEspecialTributacao!: string | null;
+
     @Column({ type: "nvarchar", length: 255, nullable: true })
     certificateId!: string | null;
 

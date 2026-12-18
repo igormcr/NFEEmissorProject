@@ -2,73 +2,80 @@ import { Link, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Badge } from '@/components/ui/badge';
 import { PageHero } from '@/components/ui/page-hero';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { Screen } from '@/components/ui/screen';
 import { Card, SectionHeader } from '@/components/ui/surface';
 import { Palette, type GradientColors } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
-import { localCertificates } from '@/lib/certificate-catalog';
-import { loadCertificateInfo } from '@/lib/certificate-storage';
-import { CertificateInfo } from '@/types/nfe';
+import { getEmitterCertificate, getMissingFiscalProfileFields } from '@/lib/emitter-readiness';
+import { listCertificates, listClients } from '@/lib/nfe-api';
+import type { CertificateInfo, Client } from '@/types/nfe';
 
 type QuickAction = {
   label: string;
   description: string;
-  href: '/clientes' | '/emitir' | '/presets' | '/consultar' | '/status' | '/acoes';
+  href: '/clientes' | '/emitir' | '/presets' | '/consultar' | '/status-nfse' | '/acoes';
   icon: string;
   color: string;
   soft: string;
+  group: 'operation' | 'configuration';
 };
 
 const quickActions: QuickAction[] = [
   {
-    label: 'Clientes',
-    description: 'Cadastre emitentes e vincule certificados.',
+    label: 'Emitentes',
+    description: 'Cadastre empresas, perfil fiscal e certificado A1.',
     href: '/clientes',
     icon: '🏢',
     color: Palette.emerald,
     soft: Palette.emeraldSoft,
+    group: 'configuration',
   },
   {
-    label: 'Emitir NFe',
-    description: 'Preencha e transmita uma nova nota.',
+    label: 'Emitir NFS-e',
+    description: 'Preencha e transmita uma nota de serviço.',
     href: '/emitir',
     icon: '🧾',
     color: Palette.indigo,
     soft: Palette.indigoSoft,
+    group: 'operation',
   },
   {
     label: 'Presets de emissão',
-    description: 'Reutilize dados de serviço (NFS-e), tomador e nota.',
+    description: 'Reutilize dados de serviço (NFS-e) e tomador.',
     href: '/presets',
     icon: '⚡',
     color: Palette.violet,
     soft: Palette.violetSoft,
+    group: 'configuration',
   },
   {
-    label: 'Consultar NFe',
-    description: 'Busque uma nota pela chave de acesso.',
+    label: 'Consultar NFS-e',
+    description: 'Busque uma NFS-e pelo identificador.',
     href: '/consultar',
     icon: '🔍',
     color: Palette.sky,
     soft: Palette.skySoft,
+    group: 'operation',
   },
   {
-    label: 'Status de processamento',
-    description: 'Acompanhe uma operação pelo correlation ID.',
-    href: '/status',
+    label: 'Status da NFS-e',
+    description: 'Acompanhe o processamento de uma NFS-e.',
+    href: '/status-nfse',
     icon: '📡',
     color: Palette.teal,
     soft: Palette.tealSoft,
+    group: 'operation',
   },
   {
-    label: 'Ações NFe',
-    description: 'Cancele, corrija ou inutilize numeração.',
+    label: 'Cancelar NFS-e',
+    description: 'Indisponível até implementar o evento oficial assinado.',
     href: '/acoes',
     icon: '🛠️',
     color: Palette.rose,
     soft: Palette.roseSoft,
+    group: 'operation',
   },
 ];
 
@@ -77,34 +84,67 @@ const homeGradient: GradientColors = ['#4F46E5', '#7C3AED', '#EC4899'];
 export default function HomeScreen() {
   const { signOut } = useAuth();
   const [certificates, setCertificates] = useState<CertificateInfo[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [loadingReadiness, setLoadingReadiness] = useState(true);
+  const [readinessError, setReadinessError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-
-      loadCertificateInfo().then((config) => {
-        if (active) {
-          setCertificates(config);
-        }
-      });
-
+      setLoadingReadiness(true);
+      setReadinessError(null);
+      Promise.all([listClients(), listCertificates()])
+        .then(([clientResponse, certificateResponse]) => {
+          if (!active) return;
+          setClients(clientResponse.data);
+          setCertificates(certificateResponse.data);
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            setClients([]);
+            setCertificates([]);
+            setReadinessError(error instanceof Error ? error.message : 'Não foi possível carregar os dados dos emitentes.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoadingReadiness(false);
+        });
       return () => {
         active = false;
       };
     }, []),
   );
 
-  const certificateReady = certificates.some((certificate) => certificate.status === 'active');
-  const hasConfiguredCertificate = certificates.length > 0;
-  const configuredLocalNames = new Set(
-    certificates
-      .filter((certificate) => certificate.localFileName)
-      .map((certificate) => certificate.localFileName),
-  );
-  const customCertificates = certificates.filter(
-    (certificate) =>
-      !certificate.localFileName &&
-      !localCertificates.some((localCertificate) => localCertificate.name === certificate.subject),
+  const activeCertificateCount = clients.filter((client) => {
+    const certificate = getEmitterCertificate(client, certificates);
+    return certificate?.status === 'active' && new Date(certificate.expiresAt) > new Date();
+  }).length;
+  const readyEmitterCount = clients.filter((client) => {
+    const certificate = getEmitterCertificate(client, certificates);
+    return getMissingFiscalProfileFields(client).length === 0
+      && certificate?.status === 'active'
+      && new Date(certificate.expiresAt) > new Date();
+  }).length;
+  const renderActions = (group: QuickAction['group']) => (
+    <View style={styles.grid}>
+      {quickActions.filter((action) => action.group === group).map((action) => (
+        <Link key={action.href} href={action.href} asChild>
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionCard,
+              { backgroundColor: action.soft, borderColor: `${action.color}26` },
+              pressed && styles.pressed,
+            ]}>
+            <View style={styles.actionIconTile}>
+              <Text style={styles.actionIcon}>{action.icon}</Text>
+            </View>
+            <Text style={styles.actionTitle}>{action.label}</Text>
+            <Text style={styles.actionDescription}>{action.description}</Text>
+            <Text style={[styles.actionArrow, { color: action.color }]}>Acessar →</Text>
+          </Pressable>
+        </Link>
+      ))}
+    </View>
   );
 
   return (
@@ -113,8 +153,8 @@ export default function HomeScreen() {
 
       <PageHero
         eyebrow="Painel fiscal"
-        title="NFe Emissor"
-        subtitle="Integração com o backend para emissão, consulta e operações fiscais."
+        title="NFS-e Emissor"
+        subtitle="Emissão de nota fiscal de serviço com integração ao backend."
         icon="🧾"
         colors={homeGradient}
         right={
@@ -127,15 +167,15 @@ export default function HomeScreen() {
         }>
         <View style={styles.heroStats}>
           <View style={styles.heroStat}>
-            <Text style={styles.heroStatLabel}>Certificado</Text>
+            <Text style={styles.heroStatLabel}>Emitentes prontos</Text>
             <Text style={styles.heroStatValue}>
-              {certificateReady ? '✅ Ativo' : '⏳ Pendente'}
+              {loadingReadiness ? 'Carregando...' : `${readyEmitterCount} prontos`}
             </Text>
           </View>
           <View style={styles.heroStat}>
-            <Text style={styles.heroStatLabel}>Configurados</Text>
+            <Text style={styles.heroStatLabel}>Emitentes cadastrados</Text>
             <Text style={styles.heroStatValue}>
-              {certificates.length} {certificates.length === 1 ? 'certificado' : 'certificados'}
+              {clients.length} {clients.length === 1 ? 'emitente' : 'emitentes'}
             </Text>
           </View>
         </View>
@@ -143,107 +183,55 @@ export default function HomeScreen() {
 
       <Card>
         <SectionHeader
-          icon="🔐"
-          title="Certificado digital"
-          subtitle={
-            hasConfiguredCertificate
-              ? 'Certificados carregados com senha configurada.'
-              : 'Nenhum certificado com senha configurada.'
-          }
+          icon="🧭"
+          title="Configuração dos emitentes"
+          subtitle={loadingReadiness
+            ? 'Carregando dados do servidor...'
+            : readinessError ?? `${readyEmitterCount} de ${clients.length} emitentes prontos para emissão; ${activeCertificateCount} certificados ativos.`}
           color={Palette.amber}
           softColor={Palette.amberSoft}
           action={
-            <Link href="/certificado" asChild>
+            <Link href="/clientes" asChild>
               <Pressable style={styles.inlineButton}>
-                <Text style={styles.inlineButtonText}>Configurar →</Text>
+                <Text style={styles.inlineButtonText}>Gerenciar →</Text>
               </Pressable>
             </Link>
           }
         />
-
-        <View style={styles.statusRow}>
-          <Text style={styles.statusLabel}>Status geral</Text>
-          <Badge
-            label={certificateReady ? 'Ativo' : 'Pendente'}
-            tone={certificateReady ? 'success' : 'warning'}
-            icon={certificateReady ? '✓' : '⏳'}
-          />
-        </View>
-
-        <View style={styles.certificateList}>
-          {localCertificates.map((certificate) => {
-            const configured = configuredLocalNames.has(certificate.name);
-
-            return (
-              <View key={certificate.name} style={styles.certificateRow}>
-                <View style={styles.certificateIconTile}>
-                  <Text style={styles.certificateIcon}>📄</Text>
-                </View>
-                <View style={styles.certificateInfo}>
-                  <Text style={styles.certificateName}>{certificate.name}</Text>
-                  <Text style={styles.certificateMeta}>
-                    {configured ? 'Pronto para uso' : 'Informe a senha para ativar'}
-                  </Text>
-                </View>
-                <Badge
-                  label={configured ? 'Senha configurada' : 'Sem senha'}
-                  tone={configured ? 'success' : 'warning'}
-                />
-              </View>
-            );
-          })}
-
-          {customCertificates.map((certificate) => (
-            <View key={certificate.id} style={styles.certificateRow}>
-              <View style={styles.certificateIconTile}>
-                <Text style={styles.certificateIcon}>🔐</Text>
-              </View>
-              <View style={styles.certificateInfo}>
-                <Text style={styles.certificateName}>
-                  {certificate.subject ?? 'Certificado personalizado'}
-                </Text>
-                <Text style={styles.certificateMeta}>Pronto para uso</Text>
-              </View>
-              <Badge label="Senha configurada" tone="success" />
-            </View>
-          ))}
-
-          {!localCertificates.length && !customCertificates.length && (
-            <Text style={styles.emptyText}>
-              Nenhum certificado disponível. Abra a configuração para adicionar um.
-            </Text>
-          )}
-        </View>
+        {readinessError ? <InlineNotice message={readinessError} /> : (
+          <View style={styles.setupChecklist}>
+            <Text style={styles.checklistItem}>{clients.length ? '✓' : '1.'} Cadastrar emitente</Text>
+            <Text style={styles.checklistItem}>{clients.some((client) => getMissingFiscalProfileFields(client).length === 0) ? '✓' : '2.'} Completar perfil fiscal</Text>
+            <Text style={styles.checklistItem}>{activeCertificateCount ? '✓' : '3.'} Enviar certificado A1</Text>
+            <Text style={styles.checklistItem}>{readyEmitterCount ? '✓' : '4.'} Emitir NFS-e</Text>
+          </View>
+        )}
       </Card>
 
       <Card>
         <SectionHeader
-          icon="⚡"
-          title="Ações rápidas"
-          subtitle="Principais operações do fluxo da NFe."
+          icon="🧾"
+          title="Operação"
+          subtitle="Emitir, consultar e acompanhar notas fiscais."
           color={Palette.violet}
           softColor={Palette.violetSoft}
         />
-
-        <View style={styles.grid}>
-          {quickActions.map((action) => (
-            <Link key={action.href} href={action.href} asChild>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.actionCard,
-                  { backgroundColor: action.soft, borderColor: `${action.color}26` },
-                  pressed && styles.pressed,
-                ]}>
-                <View style={styles.actionIconTile}>
-                  <Text style={styles.actionIcon}>{action.icon}</Text>
-                </View>
-                <Text style={styles.actionTitle}>{action.label}</Text>
-                <Text style={styles.actionDescription}>{action.description}</Text>
-                <Text style={[styles.actionArrow, { color: action.color }]}>Acessar →</Text>
-              </Pressable>
-            </Link>
-          ))}
-        </View>
+        {renderActions('operation')}
+        {!loadingReadiness && !readinessError && readyEmitterCount === 0 ? (
+          <Link href="/clientes" style={styles.readinessLink}>
+            Complete o cadastro do emitente antes de emitir →
+          </Link>
+        ) : null}
+      </Card>
+      <Card>
+        <SectionHeader
+          icon="⚙️"
+          title="Configuração"
+          subtitle="Gerencie emitentes e dados reutilizáveis."
+          color={Palette.emerald}
+          softColor={Palette.emeraldSoft}
+        />
+        {renderActions('configuration')}
       </Card>
     </Screen>
   );
@@ -305,6 +293,21 @@ const styles = StyleSheet.create({
     color: Palette.warning,
     fontSize: 13,
     fontWeight: '800',
+  },
+  setupChecklist: {
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  checklistItem: {
+    color: Palette.inkSoft,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  readinessLink: {
+    color: Palette.indigo,
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 12,
   },
   statusRow: {
     flexDirection: 'row',

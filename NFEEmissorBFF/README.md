@@ -1,7 +1,7 @@
 # NFEEmissorBFF
 
 Back-for-front (BFF) responsável por autenticar usuários, custodiar certificados
-digitais e intermediar as chamadas do frontend para a API fiscal de NFe.
+digitais e intermediar as chamadas do frontend para o serviço de NFS-e.
 
 ## Funcionalidades atuais
 
@@ -15,10 +15,9 @@ digitais e intermediar as chamadas do frontend para a API fiscal de NFe.
   públicos do certificado.
 - Isolamento dos usuários: clientes e certificados são sempre consultados pelo
   `userId` autenticado.
-- Proxy autenticado para emissão, consulta, status, cancelamento, carta de
-  correção e inutilização de NFe.
-- Proxy autenticado para o serviço separado de integração de NFS-e.
-- Encaminhamento do certificado descriptografado apenas para a API fiscal
+- Proxy autenticado para emissão, consulta de status e cancelamento de NFS-e.
+- Perfil fiscal de NFS-e por cliente e numeração concorrente/persistente das DPS.
+- Encaminhamento do certificado descriptografado apenas para o serviço de NFS-e
   durante a chamada, sem devolvê-lo ao frontend.
 
 ## API
@@ -37,10 +36,9 @@ Todas as rotas abaixo, exceto registro e login, exigem
 | `POST` | `/api/v1/certificados` | Enviar certificado (`multipart/form-data`) |
 | `PATCH` | `/api/v1/certificados/:id/cliente` | Associar certificado a cliente |
 | `DELETE` | `/api/v1/certificados/:id` | Remover certificado |
-| `*` | `/api/v1/nfe/*` | Encaminhar operação para a API fiscal |
 | `*` | `/api/v1/nfse/*` | Encaminhar operação para o serviço NFS-e |
 
-As operações de certificado e NFe que dependem de um cliente exigem o header
+As operações de certificado e NFS-e que dependem de um cliente exigem o header
 `X-Client-Id`.
 
 ## Configuração
@@ -54,7 +52,6 @@ DB_USER=usuario
 DB_PASSWORD=senha
 DB_NAME=NFEEmissor
 JWT_SECRET=uma-chave-com-pelo-menos-32-caracteres
-FISCAL_API_URL=http://localhost:5082
 NFSE_API_URL=http://localhost:3010
 NFSE_INTERNAL_API_KEY=
 PORT=3000
@@ -65,6 +62,11 @@ NODE_ENV=development
 O banco atual é SQL Server/Azure SQL. As migrações em `database/` devem ser
 executadas antes de iniciar o serviço; o TypeORM está configurado com
 `synchronize: false`.
+
+A migração `004-add-nfse-profile-and-sequences.sql` adiciona o perfil fiscal
+necessário à DPS e a tabela de sequência por cliente, ambiente e série. Clientes
+existentes precisam ter série, regime do Simples, regime especial, inscrição
+municipal e código IBGE configurados antes de emitir NFS-e.
 
 ## Execução local
 
@@ -90,4 +92,4 @@ O endpoint `GET /` retorna o status básico do serviço.
 - `trustServerCertificate: true` está mantido para desenvolvimento local; a
   configuração de produção deve validar o certificado do servidor SQL.
 - O BFF é a única camada que deve manipular certificados; o frontend não deve
-  enviar credenciais diretamente à API fiscal.
+  enviar credenciais diretamente ao serviço de NFS-e.

@@ -47,7 +47,7 @@ export default function LoginScreen() {
           <View style={styles.heroIconTile}>
             <Text style={styles.heroIcon}>🧾</Text>
           </View>
-          <Text style={styles.heroTitle}>NFe Emissor</Text>
+          <Text style={styles.heroTitle}>NFS-e Emissor</Text>
           <Text style={styles.heroSubtitle}>Emissão fiscal simples, rápida e segura.</Text>
         </LinearGradient>
 

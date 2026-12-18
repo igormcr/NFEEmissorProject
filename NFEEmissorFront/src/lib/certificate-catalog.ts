@@ -5,7 +5,7 @@ export type LocalCertificate = {
     asset: number;
 };
 
-export const localCertificates: LocalCertificate[] = [
+const bundledTestCertificates: LocalCertificate[] = [
     {
         name: 'Alan Mathison Turing (1).pfx',
         asset: require('../../certs/Alan Mathison Turing (1).pfx.base64.txt'),
@@ -23,6 +23,11 @@ export const localCertificates: LocalCertificate[] = [
         asset: require('../../certs/Wayne Enterprises, Inc..pfx.base64.txt'),
     },
 ];
+
+export const localCertificates: LocalCertificate[] =
+    __DEV__ && process.env.EXPO_PUBLIC_SHOW_TEST_CERTS === 'true'
+        ? bundledTestCertificates
+        : [];
 
 export async function getLocalCertificateBlob(assetModule: number): Promise<Blob> {
     const asset = Asset.fromModule(assetModule);

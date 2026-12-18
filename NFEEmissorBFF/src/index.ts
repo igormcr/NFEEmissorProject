@@ -7,7 +7,6 @@ import {
     associateCertificateClient,
     listCertificates,
 } from "./certificate-routes.js";
-import { proxyNfeRequest } from "./nfe-proxy.js";
 import { proxyNfseRequest } from "./nfse-proxy.js";
 import { proxyAssistantRequest } from "./assistant-proxy.js";
 import { createClient, deleteClient, listClients, updateClient } from "./client-routes.js";
@@ -15,11 +14,21 @@ import { authenticateRequest } from "./auth.js";
 import { currentUser, login, register } from "./auth-routes.js";
 
 const app = express();
+const allowedOrigins = new Set(
+    [
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+        ...(process.env.CORS_ORIGINS ?? "").split(","),
+    ]
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+);
+
 app.use((request, response, next) => {
     const origin = request.header("Origin");
-    if (origin === "http://localhost:8081" || origin === "http://127.0.0.1:8081") {
+    response.header("Vary", "Origin");
+    if (origin && allowedOrigins.has(origin)) {
         response.header("Access-Control-Allow-Origin", origin);
-        response.header("Vary", "Origin");
         response.header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Client-Id");
         response.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
@@ -50,7 +59,6 @@ app.get("/api/v1/clientes", listClients);
 app.post("/api/v1/clientes", createClient);
 app.put("/api/v1/clientes/:id", updateClient);
 app.delete("/api/v1/clientes/:id", deleteClient);
-app.use("/api/v1/nfe", proxyNfeRequest);
 app.use("/api/v1/nfse", proxyNfseRequest);
 app.use("/api/v1/assistente", proxyAssistantRequest);
 

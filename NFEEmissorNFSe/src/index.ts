@@ -40,13 +40,16 @@ function certificateFromBody(request: Request) {
     return { pfx, password };
 }
 
+function clientErrorStatus(message: string): boolean {
+    return /required|must be|invalid|positive|between|contain|exceeds/i.test(message);
+}
+
 app.post("/api/v1/nfse/emitir", async (request, response) => {
     try {
         response.status(202).json(await provider.emitir(parseEmitirRequest(request.body), certificateFromBody(request)));
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not emit NFS-e";
-        const status = message.includes("disabled until") ? 501 : message.includes("required") || message.includes("must be") ? 400 : 502;
-        response.status(status).json({ message });
+        response.status(clientErrorStatus(message) ? 400 : 502).json({ message });
     }
 });
 
@@ -58,7 +61,7 @@ app.post("/api/v1/nfse/status/:id", async (request, response) => {
         response.json(await provider.consultar(id, ambiente, certificateFromBody(request)));
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not query NFS-e";
-        response.status(message.includes("required") ? 400 : 502).json({ message });
+        response.status(clientErrorStatus(message) ? 400 : 502).json({ message });
     }
 });
 
@@ -67,8 +70,7 @@ app.post("/api/v1/nfse/cancelar", async (request, response) => {
         response.json(await provider.cancelar(parseCancelarRequest(request.body), certificateFromBody(request)));
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not cancel NFS-e";
-        const status = message.includes("disabled until") ? 501 : message.includes("required") || message.includes("must be") ? 400 : 502;
-        response.status(status).json({ message });
+        response.status(clientErrorStatus(message) ? 400 : 502).json({ message });
     }
 });
 

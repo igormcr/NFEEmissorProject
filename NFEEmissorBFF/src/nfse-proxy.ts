@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { AppDataSource } from "./data-source.js";
-import { certificateHeaders } from "./nfe-proxy.js";
+import { certificateHeaders } from "./certificate-headers.js";
 import { Client } from "./entities/Client.js";
 import { getAuthenticatedUserId } from "./auth.js";
 
@@ -31,6 +31,28 @@ async function selectedClient(request: Request): Promise<Client> {
     return client;
 }
 
+async function nextDpsNumber(clientId: string, ambiente: string, serie: string): Promise<string> {
+    return AppDataSource.transaction("SERIALIZABLE", async (manager) => {
+        const updated = await manager.query(
+            `UPDATE nfse_dps_sequences WITH (UPDLOCK, SERIALIZABLE)
+             SET nextNumber = nextNumber + 1
+             OUTPUT DELETED.nextNumber AS numero
+             WHERE clientId = @0 AND ambiente = @1 AND serie = @2`,
+            [clientId, ambiente, serie],
+        ) as { numero: string | number }[];
+        if (updated[0]) return String(updated[0].numero);
+
+        const inserted = await manager.query(
+            `INSERT INTO nfse_dps_sequences (clientId, ambiente, serie, nextNumber)
+             OUTPUT CAST(1 AS bigint) AS numero
+             VALUES (@0, @1, @2, 2)`,
+            [clientId, ambiente, serie],
+        ) as { numero: string | number }[];
+        if (!inserted[0]) throw new Error("Could not allocate a DPS number");
+        return String(inserted[0].numero);
+    });
+}
+
 export async function proxyNfseRequest(request: Request, response: Response) {
     try {
         const client = await selectedClient(request);
@@ -44,6 +66,24 @@ export async function proxyNfseRequest(request: Request, response: Response) {
             ),
         );
         const requestBody = request.method === "GET" ? { ambiente: request.query.ambiente } : request.body ?? {};
+        const isEmission = request.method === "POST" && request.path === "/emitir";
+        const bodyEnvironment = requestBody && typeof requestBody === "object" ? requestBody.ambiente : undefined;
+        const environment = bodyEnvironment === "homologacao" || bodyEnvironment === "producao" ? bodyEnvironment : null;
+        let dps: Record<string, unknown> | undefined;
+        if (isEmission) {
+            if (!environment) throw new Error("ambiente must be homologacao or producao");
+            if (!client.municipalRegistration) throw new Error("Client municipal registration is required for NFS-e");
+            if (!client.nfseSerie || !client.regimeSimplesNacional || !client.regimeEspecialTributacao) {
+                throw new Error("Client NFS-e fiscal profile is incomplete");
+            }
+            const codigoMunicipio = readAddress(client).codigoMunicipio;
+            if (!codigoMunicipio) throw new Error("Client municipality IBGE code is required for NFS-e");
+            dps = {
+                serie: client.nfseSerie,
+                numero: await nextDpsNumber(client.id, environment, client.nfseSerie),
+                dataCompetencia: requestBody.dataCompetencia,
+            };
+        }
         const body = {
             ...requestBody,
             ...(request.body && typeof request.body === "object" ? request.body : {}),
@@ -53,7 +93,11 @@ export async function proxyNfseRequest(request: Request, response: Response) {
                 cnpj: client.cnpj,
                 inscricaoMunicipal: client.municipalRegistration,
                 codigoMunicipio: readAddress(client).codigoMunicipio,
+                nome: client.legalName,
+                regimeSimplesNacional: client.regimeSimplesNacional,
+                regimeEspecialTributacao: client.regimeEspecialTributacao,
             },
+            ...(dps ? { dps } : {}),
         };
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (nfseInternalApiKey) headers["X-Internal-Api-Key"] = nfseInternalApiKey;
@@ -69,7 +113,7 @@ export async function proxyNfseRequest(request: Request, response: Response) {
         response.send(text);
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not process NFS-e request";
-        const status = message.includes("required") || message.includes("not found") || message.includes("invalid") ? 400 : 502;
+        const status = /required|not found|invalid|must be|incomplete|certificate/i.test(message) ? 400 : 502;
         response.status(status).json({ message });
     }
 }

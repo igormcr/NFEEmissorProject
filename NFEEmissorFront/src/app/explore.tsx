@@ -9,53 +9,44 @@ import { Palette } from '@/constants/theme';
 const guideSteps = [
   {
     step: 1,
-    title: 'Cadastre um cliente',
-    description: 'Registre a empresa emitente e vincule o certificado digital A1.',
+    title: 'Cadastre um emitente',
+    description: 'Registre a empresa, complete o perfil fiscal e envie seu certificado A1.',
     href: '/clientes',
     icon: '🏢',
-    color: Palette.emerald,
-    soft: Palette.emeraldSoft,
-  },
-  {
-    step: 2,
-    title: 'Configure o certificado',
-    description: 'Selecione um certificado, informe a senha e associe-o a um cliente.',
-    href: '/certificado',
-    icon: '🔐',
     color: Palette.amber,
     soft: Palette.amberSoft,
   },
   {
-    step: 3,
+    step: 2,
     title: 'Crie presets de emissão',
-    description: 'Salve dados de serviço (NFS-e), tomadores e notas para reutilizar depois.',
+    description: 'Salve dados de serviço (NFS-e) e tomadores para reutilizar depois.',
     href: '/presets',
     icon: '⚡',
     color: Palette.violet,
     soft: Palette.violetSoft,
   },
   {
-    step: 4,
-    title: 'Emita sua NFe',
-    description: 'Preencha emitente, destinatário e produtos e transmita a nota.',
+    step: 3,
+    title: 'Emita sua NFS-e',
+    description: 'Preencha prestador, tomador e serviço e transmita a nota.',
     href: '/emitir',
     icon: '🧾',
     color: Palette.indigo,
     soft: Palette.indigoSoft,
   },
   {
-    step: 5,
+    step: 4,
     title: 'Consulte e acompanhe',
-    description: 'Busque notas pela chave de acesso ou acompanhe pelo correlation ID.',
+    description: 'Busque uma NFS-e pelo identificador ou acompanhe o status do processamento.',
     href: '/consultar',
     icon: '🔍',
     color: Palette.sky,
     soft: Palette.skySoft,
   },
   {
-    step: 6,
+    step: 5,
     title: 'Ações fiscais',
-    description: 'Cancele, envie carta de correção ou inutilize numeração de notas.',
+    description: 'Cancele uma NFS-e informando o identificador e a justificativa.',
     href: '/acoes',
     icon: '🛠️',
     color: Palette.rose,
@@ -71,7 +62,7 @@ export default function ExploreScreen() {
       <PageHero
         eyebrow="Ajuda"
         title="Guia rápido"
-        subtitle="Passos essenciais para configurar o ambiente e emitir suas notas fiscais."
+        subtitle="Passos essenciais para configurar o ambiente e emitir suas notas fiscais de serviço."
         icon="🧭"
         colors={['#0EA5E9', '#06B6D4', '#10B981']}
       />

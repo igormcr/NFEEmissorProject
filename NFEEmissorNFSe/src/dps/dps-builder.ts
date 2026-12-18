@@ -13,12 +13,14 @@ export type DpsInput = {
     regimeSimplesNacional: RegimeSimplesNacional;
     regimeEspecialTributacao: RegimeEspecialTributacao;
     tomador?: {
-        documento: string;
+        documento?: string;
         nome: string;
+        email?: string;
     };
     servico: {
         codigoMunicipioPrestacao: string;
         codigoTributacaoNacional: string;
+        codigoTributacaoMunicipio?: string;
         descricao: string;
     };
     valorServico: number;
@@ -84,22 +86,30 @@ export function buildDpsXml(input: DpsInput, emittedAt = new Date()): string {
     const taxProfile = `<regTrib>${element("opSimpNac", input.regimeSimplesNacional)}${element("regEspTrib", input.regimeEspecialTributacao)}</regTrib>`;
     const provider = `<prest>${issuerId}${issuerRegistration}${issuerName}${taxProfile}</prest>`;
 
-    const recipient = input.tomador
+    const recipient = input.tomador?.documento
         ? (() => {
             assertMatch(input.tomador!.documento, /^\d{11}$|^\d{14}$/, "tomador.documento");
             if (!input.tomador!.nome.trim()) throw new Error("tomador.nome is required");
             const idElement = input.tomador!.documento.length === 11 ? "CPF" : "CNPJ";
-            return `<toma>${element(idElement, input.tomador!.documento)}${element("xNome", input.tomador!.nome.trim())}</toma>`;
+            const email = input.tomador!.email ? element("email", input.tomador!.email.trim()) : "";
+            return `<toma>${element(idElement, input.tomador!.documento)}${element("xNome", input.tomador!.nome.trim())}${email}</toma>`;
         })()
         : "";
 
+    if (input.aliquotaIssPercentual !== undefined && (input.aliquotaIssPercentual < 0 || input.aliquotaIssPercentual > 100)) {
+        throw new Error("aliquotaIssPercentual must be between 0 and 100");
+    }
     const percentage = input.aliquotaIssPercentual === undefined
         ? ""
         : element("pAliq", formatMoney(input.aliquotaIssPercentual, "aliquotaIssPercentual"));
     const issueDate = emittedAt.toISOString().replace(/\.\d{3}Z$/, "+00:00");
     const environment = input.ambiente === "homologacao" ? "2" : "1";
-    const service = `<serv><locPrest>${element("cLocPrestacao", input.servico.codigoMunicipioPrestacao)}</locPrest><cServ>${element("cTribNac", input.servico.codigoTributacaoNacional)}${element("xDescServ", input.servico.descricao.trim())}</cServ></serv>`;
-    const values = `<valores><vServPrest>${element("vServ", formatMoney(input.valorServico, "valorServico"))}</vServPrest><trib><tribMun>${element("tribISSQN", input.tributacaoIss)}${element("tpRetISSQN", input.retencaoIss)}${percentage}</tribMun><totTrib>${element("indTotTrib", "0")}</totTrib></trib></valores>`;
+    const municipalTaxCode = input.servico.codigoTributacaoMunicipio
+        ? element("cTribMun", input.servico.codigoTributacaoMunicipio)
+        : "";
+    const service = `<serv><locPrest>${element("cLocPrestacao", input.servico.codigoMunicipioPrestacao)}</locPrest><cServ>${element("cTribNac", input.servico.codigoTributacaoNacional)}${municipalTaxCode}${element("xDescServ", input.servico.descricao.trim())}</cServ></serv>`;
+    const retention = input.retencaoIss === "1" ? "1" : "2";
+    const values = `<valores><vServPrest>${element("vServ", formatMoney(input.valorServico, "valorServico"))}</vServPrest><trib><tribMun>${element("tribISSQN", input.tributacaoIss)}${element("tpRetISSQN", retention)}${percentage}</tribMun><totTrib>${element("indTotTrib", "0")}</totTrib></trib></valores>`;
     const info = [
         element("tpAmb", environment),
         element("dhEmi", issueDate),

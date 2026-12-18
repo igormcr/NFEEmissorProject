@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import https from "node:https";
-import type { ClientCertificate } from "../types.js";
+import type { Ambiente, ClientCertificate } from "../types.js";
 
 type JsonResponse = {
     statusCode: number;
@@ -9,9 +9,10 @@ type JsonResponse = {
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
-function readConfig() {
-    const baseUrl = process.env.NFSE_API_BASE_URL?.trim().replace(/\/+$/, "");
-    if (!baseUrl) throw new Error("NFSE_API_BASE_URL is not configured");
+function readConfig(ambiente: Ambiente) {
+    const baseUrlEnv = ambiente === "homologacao" ? "NFSE_API_HOMOLOGACAO_BASE_URL" : "NFSE_API_PRODUCAO_BASE_URL";
+    const baseUrl = process.env[baseUrlEnv]?.trim().replace(/\/+$/, "");
+    if (!baseUrl) throw new Error(`${baseUrlEnv} is not configured`);
     const url = new URL(baseUrl);
     if (url.protocol !== "https:") throw new Error("NFS-e SEFIN endpoint must use HTTPS");
 
@@ -28,16 +29,16 @@ export function gzipBase64(xml: string): string {
 }
 
 export class SefinHttpClient {
-    async getJson(path: string, certificate: ClientCertificate): Promise<JsonResponse> {
-        return this.request(path, "GET", undefined, certificate);
+    async getJson(path: string, certificate: ClientCertificate, ambiente: Ambiente): Promise<JsonResponse> {
+        return this.request(path, "GET", undefined, certificate, ambiente);
     }
 
-    async postSignedDps(path: string, signedDpsXml: string, certificate: ClientCertificate): Promise<JsonResponse> {
-        return this.request(path, "POST", { dpsXmlGZipB64: gzipBase64(signedDpsXml) }, certificate);
+    async postSignedDps(path: string, signedDpsXml: string, certificate: ClientCertificate, ambiente: Ambiente): Promise<JsonResponse> {
+        return this.request(path, "POST", { dpsXmlGZipB64: gzipBase64(signedDpsXml) }, certificate, ambiente);
     }
 
-    async postJson(path: string, body: unknown, certificate: ClientCertificate): Promise<JsonResponse> {
-        return this.request(path, "POST", body, certificate);
+    async postJson(path: string, body: unknown, certificate: ClientCertificate, ambiente: Ambiente): Promise<JsonResponse> {
+        return this.request(path, "POST", body, certificate, ambiente);
     }
 
     private async request(
@@ -45,8 +46,9 @@ export class SefinHttpClient {
         method: "GET" | "POST",
         body: unknown,
         certificate: ClientCertificate,
+        ambiente: Ambiente,
     ): Promise<JsonResponse> {
-        const { baseUrl, timeoutMs } = readConfig();
+        const { baseUrl, timeoutMs } = readConfig(ambiente);
         const url = new URL(`${baseUrl}/${path.replace(/^\/+/, "")}`);
         if (url.protocol !== "https:" || url.origin !== new URL(baseUrl).origin) {
             throw new Error("NFS-e request path must remain on the configured HTTPS host");

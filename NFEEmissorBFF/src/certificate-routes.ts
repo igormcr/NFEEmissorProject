@@ -48,6 +48,18 @@ export async function createCertificate(request: Request, response: Response) {
         }
 
         const metadata = parsePfx(file.buffer, password);
+        const client = await AppDataSource.getRepository(Client).findOne({ where: { id: clientId, userId } });
+        if (!client) {
+            response.status(400).json({ message: "Client not found" });
+            return;
+        }
+        const certificateCnpj = metadata.cnpj?.replace(/\D/g, "");
+        const clientCnpj = client.cnpj.replace(/\D/g, "");
+        if (certificateCnpj && clientCnpj && certificateCnpj !== clientCnpj) {
+            response.status(400).json({ message: "Certificate CNPJ does not match emitter CNPJ" });
+            return;
+        }
+
         const certificate = AppDataSource.getRepository(Certificate).create({
             id: randomUUID(),
             userId,
@@ -57,12 +69,6 @@ export async function createCertificate(request: Request, response: Response) {
             encryptedPassword: encryptSecret(password),
             encryptionKeyVersion: 1,
         });
-        let client: Client | null = null;
-        client = await AppDataSource.getRepository(Client).findOne({ where: { id: clientId, userId } });
-        if (!client) {
-            response.status(400).json({ message: "Client not found" });
-            return;
-        }
         certificate.clientId = client.id;
         const saved = await AppDataSource.getRepository(Certificate).save(certificate);
         if (saved.clientId) {
@@ -135,6 +141,10 @@ export async function associateCertificateClient(request: Request, response: Res
         const client = await clientRepository.findOne({ where: { id: clientId, userId } });
         if (!certificate || !client) {
             response.status(404).json({ message: "Certificate or client not found" });
+            return;
+        }
+        if (certificate.cnpj && certificate.cnpj.replace(/\D/g, "") !== client.cnpj.replace(/\D/g, "")) {
+            response.status(400).json({ message: "Certificate CNPJ does not match emitter CNPJ" });
             return;
         }
 

@@ -1,55 +1,46 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Link, Stack, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-    Alert,
     Pressable,
     StyleSheet,
     Switch,
     Text,
-    TextInput,
     View,
 } from 'react-native';
 
+import { AmbienteSelector } from '@/components/ui/ambiente-selector';
 import { AppButton } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { ClientPicker } from '@/components/ui/client-picker';
+import { InlineNotice } from '@/components/ui/inline-notice';
+import { NfseResultCard } from '@/components/ui/nfse-result-card';
 import { PageHero } from '@/components/ui/page-hero';
-import { ResultPanel } from '@/components/ui/result-panel';
 import { Screen } from '@/components/ui/screen';
 import { Card } from '@/components/ui/surface';
 import { TextField } from '@/components/ui/text-field';
 import { Palette, type GradientColors } from '@/constants/theme';
-import { emitirNfe, listClients } from '@/lib/nfe-api';
-import { loadPresetCatalog } from '@/lib/preset-storage';
 import { useAuth } from '@/hooks/use-auth';
-import { Client } from '@/types/nfe';
-import type { NotePreset, ProductPreset, RecipientPreset } from '@/types/preset';
-
-type ItemForm = {
-    codigo: string;
-    descricao: string;
-    quantidade: string;
-    valorUnitario: string;
-    ncm: string;
-    cfop: string;
-    unidade: string;
-};
-
-const emptyItem: ItemForm = {
-    codigo: '1',
-    descricao: '',
-    quantidade: '1',
-    valorUnitario: '',
-    ncm: '',
-    cfop: '5102',
-    unidade: 'UN',
-};
+import { useClients } from '@/hooks/use-clients';
+import { Alert } from '@/lib/alert';
+import { formatCpfOrCnpj, getMissingFiscalProfileFields, isValidCpfOrCnpj } from '@/lib/emitter-readiness';
+import { emitirNfse } from '@/lib/nfe-api';
+import { loadPresetCatalog } from '@/lib/preset-storage';
+import type { EmitirNfseRequest, NfseAmbiente } from '@/types/nfe';
+import type { RecipientPreset, ServicePreset } from '@/types/preset';
 
 const parseNumber = (value: string) => Number(value.replace(',', '.')) || 0;
+const parseCurrencyInput = (value: string) => Number(value.replace(/\D/g, '')) / 100 || 0;
+const formatCurrencyInput = (value: string) => {
+    const digits = value.replace(/\D/g, '');
+    return digits
+        ? (Number(digits) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : '';
+};
 const onlyDigits = (value: string) => value.replace(/\D/g, '');
+const formatCurrency = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const steps = ['Emitente', 'Nota', 'Destinatário', 'Produtos', 'Finalização'];
+const steps = ['Prestador', 'Tomador', 'Serviço', 'Finalização'];
 
 function Field({
     label,
@@ -58,6 +49,7 @@ function Field({
     placeholder,
     keyboardType = 'default',
     required = false,
+    multiline = false,
 }: {
     label: string;
     value: string;
@@ -65,6 +57,7 @@ function Field({
     placeholder?: string;
     keyboardType?: 'default' | 'numeric' | 'email-address';
     required?: boolean;
+    multiline?: boolean;
 }) {
     return (
         <TextField
@@ -74,6 +67,7 @@ function Field({
             placeholder={placeholder}
             keyboardType={keyboardType}
             required={required}
+            multiline={multiline}
             autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
         />
     );
@@ -146,53 +140,67 @@ function PresetSelector({
     );
 }
 
+const initialTomador = {
+    document: '',
+    razaoSocial: '',
+    email: '',
+    codigoMunicipio: '',
+};
+
+const initialServico = {
+    descricao: '',
+    itemListaServico: '',
+    codigoTributacaoNacional: '',
+    codigoTributacaoMunicipio: '',
+    localPrestacao: '',
+    codigoMunicipioPrestacao: '',
+    valor: '',
+    aliquotaIss: '',
+    issRetido: false,
+    tributacaoIss: '1' as '1' | '2' | '3' | '4',
+    informacoesAdicionais: '',
+};
+
 export default function EmitirScreen() {
     const { user } = useAuth();
-    const [clients, setClients] = useState<Client[]>([]);
-    const [notePresets, setNotePresets] = useState<NotePreset[]>([]);
+    const { clients, selectedClient, selectedCertificate, selectedClientId, setSelectedClientId } = useClients();
+    const missingProfile = selectedClient ? getMissingFiscalProfileFields(selectedClient) : [];
+    const selectedCertificateUnavailable = !selectedCertificate
+        || selectedCertificate.status !== 'active'
+        || new Date(selectedCertificate.expiresAt) <= new Date();
+    const [servicePresets, setServicePresets] = useState<ServicePreset[]>([]);
     const [recipientPresets, setRecipientPresets] = useState<RecipientPreset[]>([]);
-    const [productPresets, setProductPresets] = useState<ProductPreset[]>([]);
-    const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
-    const [clientSearch, setClientSearch] = useState('');
-    const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
-    const [gerarDanfe, setGerarDanfe] = useState(true);
     const [loading, setLoading] = useState(false);
-    const [result, setResult] = useState<string | null>(null);
-    const [ambienteEmissao, setAmbienteEmissao] = useState<'1' | '2'>('2');
-    const [serie, setSerie] = useState('1');
-    const [numeroNfe, setNumeroNfe] = useState('1');
-    const [naturezaOperacao, setNaturezaOperacao] = useState('Venda de produção do estabelecimento');
-    const [activeNotePreset, setActiveNotePreset] = useState<string | null>(null);
+    const [result, setResult] = useState<unknown>(null);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [ambiente, setAmbiente] = useState<NfseAmbiente>('homologacao');
+    const [activeServicePreset, setActiveServicePreset] = useState<string | null>(null);
     const [activeRecipientPreset, setActiveRecipientPreset] = useState<string | null>(null);
-    const [activeProductPreset, setActiveProductPreset] = useState<string | null>(null);
-    const [recipient, setRecipient] = useState({ document: '', name: '', email: '', ie: '', street: '', number: '', neighborhood: '', cityCode: '', city: '', uf: 'SP', cep: '' });
-    const [items, setItems] = useState<ItemForm[]>([{ ...emptyItem }]);
-    const [additionalInfo, setAdditionalInfo] = useState('');
+    const [tomador, setTomador] = useState({ ...initialTomador });
+    const [servico, setServico] = useState({ ...initialServico });
+    const [dataCompetencia, setDataCompetencia] = useState(() => {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    });
+    const [referencia, setReferencia] = useState('');
 
     useFocusEffect(useCallback(() => {
+        if (!user) {
+            setServicePresets([]);
+            setRecipientPresets([]);
+            return undefined;
+        }
         let active = true;
 
-        Promise.all([
-            listClients(),
-            user ? loadPresetCatalog(user.id) : Promise.resolve({ notes: [], recipients: [], products: [] }),
-        ])
-            .then(([clientsResponse, savedPresets]) => {
+        loadPresetCatalog(user.id)
+            .then((savedPresets) => {
                 if (!active) return;
-
-                setClients(clientsResponse.data);
-                setNotePresets(savedPresets.notes);
+                setServicePresets(savedPresets.services);
                 setRecipientPresets(savedPresets.recipients);
-                setProductPresets(savedPresets.products);
-                setSelectedClientId((current) => (
-                    clientsResponse.data.some((client) => client.id === current)
-                        ? current
-                        : clientsResponse.data[0]?.id ?? null
-                ));
-                setClientDropdownOpen(false);
             })
             .catch((error) => {
                 if (active) {
-                    Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível carregar os clientes.');
+                    Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível carregar os presets.');
                 }
             });
 
@@ -201,165 +209,140 @@ export default function EmitirScreen() {
         };
     }, [user]));
 
-    const selectedClient = clients.find((client) => client.id === selectedClientId);
-    const filteredClients = useMemo(() => {
-        const search = clientSearch.trim().toLowerCase();
-        if (!search) return clients;
-        return clients.filter((client) => `${client.legalName} ${client.tradeName ?? ''} ${client.cnpj}`.toLowerCase().includes(search));
-    }, [clientSearch, clients]);
-    const total = items.reduce((sum, item) => sum + parseNumber(item.quantidade) * parseNumber(item.valorUnitario), 0);
+    const valorServico = parseCurrencyInput(servico.valor);
+    const aliquotaPercentual = servico.aliquotaIss.trim() ? parseNumber(servico.aliquotaIss) : null;
+    const valorIss = aliquotaPercentual !== null ? valorServico * (aliquotaPercentual / 100) : 0;
 
-    const updateItem = (index: number, field: keyof ItemForm, value: string) => {
-        setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item));
+    const updateTomador = (field: keyof typeof tomador, value: string) => {
+        setTomador((current) => ({ ...current, [field]: value }));
     };
 
-    const updateRecipient = (field: keyof typeof recipient, value: string) => {
-        setRecipient((current) => ({ ...current, [field]: value }));
-    };
-
-    const applyNotePreset = (preset: NotePreset) => {
-        setNaturezaOperacao(preset.naturezaOperacao);
-        setAdditionalInfo(preset.informacoesAdicionais);
-        setActiveNotePreset(preset.id);
+    const updateServico = (field: keyof typeof servico, value: string | boolean) => {
+        setServico((current) => ({ ...current, [field]: value }));
     };
 
     const applyRecipientPreset = (preset: RecipientPreset) => {
-        setRecipient({
+        setTomador({
             document: preset.document,
-            name: preset.recipientName,
+            razaoSocial: preset.razaoSocial,
             email: preset.email,
-            ie: preset.ie,
-            street: preset.street,
-            number: preset.number,
-            neighborhood: preset.neighborhood,
-            cityCode: preset.cityCode,
-            city: preset.city,
-            uf: preset.uf,
-            cep: preset.cep,
+            codigoMunicipio: preset.codigoMunicipio,
         });
         setActiveRecipientPreset(preset.id);
     };
 
-    const applyProductPreset = (preset: ProductPreset) => {
-        setItems((current) => current.map((item, index) => index === 0 ? ({
-            ...item,
-            cfop: preset.cfop,
-            codigo: preset.codigo,
-            ncm: preset.ncm,
-            unidade: preset.unidade,
+    const applyServicePreset = (preset: ServicePreset) => {
+        setServico((current) => ({
+            ...current,
             descricao: preset.descricao,
-        }) : item));
-        setActiveProductPreset(preset.id);
+            itemListaServico: preset.itemListaServico,
+            codigoTributacaoNacional: preset.codigoTributacaoNacional || current.codigoTributacaoNacional,
+            codigoTributacaoMunicipio: preset.codigoTributacaoMunicipio || current.codigoTributacaoMunicipio,
+            localPrestacao: preset.localPrestacao,
+            codigoMunicipioPrestacao: preset.codigoMunicipioPrestacao || current.codigoMunicipioPrestacao,
+            aliquotaIss: preset.aliquotaIss,
+            issRetido: preset.issRetido,
+            tributacaoIss: preset.tributacaoIss,
+            informacoesAdicionais: preset.informacoesAdicionais,
+        }));
+        setActiveServicePreset(preset.id);
     };
 
     const handleEmitir = async () => {
         if (!selectedClient) {
-            Alert.alert('Dados obrigatórios', 'Selecione o cliente emitente.');
+            Alert.alert('Dados obrigatórios', 'Selecione o prestador do serviço.');
             return;
         }
-        if (!recipient.name.trim() || !recipient.street.trim() || !items.some((item) => item.descricao.trim())) {
-            Alert.alert('Dados obrigatórios', 'Preencha o destinatário e adicione pelo menos um produto com descrição.');
+        if (missingProfile.length) {
+            Alert.alert(
+                'Perfil NFS-e incompleto',
+                `Complete o perfil fiscal do emitente: ${missingProfile.join(', ')}.`,
+            );
+            return;
+        }
+        if (selectedCertificateUnavailable) {
+            Alert.alert('Certificado pendente', 'Envie um certificado A1 ativo e dentro da validade para este emitente antes de emitir a NFS-e.');
+            return;
+        }
+        if (!tomador.razaoSocial.trim()) {
+            Alert.alert('Dados obrigatórios', 'Informe a razão social ou nome do tomador.');
+            return;
+        }
+        const tomadorDocumento = onlyDigits(tomador.document);
+        if (tomadorDocumento && !isValidCpfOrCnpj(tomadorDocumento)) {
+            Alert.alert('Documento inválido', 'Informe um CPF ou CNPJ válido para o tomador.');
+            return;
+        }
+        if (!servico.descricao.trim()) {
+            Alert.alert('Dados obrigatórios', 'Descreva o serviço prestado.');
+            return;
+        }
+        if (!/^\d{6}$/.test(servico.codigoTributacaoNacional.trim())) {
+            Alert.alert('Código de tributação inválido', 'Informe o código de tributação nacional do serviço com 6 dígitos.');
+            return;
+        }
+        if (!/^\d{7}$/.test(servico.codigoMunicipioPrestacao.trim())) {
+            Alert.alert('Município da prestação inválido', 'Informe o código IBGE do município onde o serviço foi prestado, com 7 dígitos.');
+            return;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dataCompetencia)) {
+            Alert.alert('Competência inválida', 'Informe a data de competência no formato AAAA-MM-DD.');
+            return;
+        }
+        if (valorServico <= 0) {
+            Alert.alert('Dados obrigatórios', 'Informe um valor de serviço maior que zero.');
+            return;
+        }
+        if (aliquotaPercentual !== null && (aliquotaPercentual < 0 || aliquotaPercentual > 100)) {
+            Alert.alert('Dados inválidos', 'A alíquota de ISS deve estar entre 0% e 100%.');
             return;
         }
 
+        Alert.alert(
+            ambiente === 'producao' ? 'Confirmar emissão em PRODUÇÃO' : 'Confirmar emissão',
+            `Emitente: ${selectedClient.legalName}\nTomador: ${tomador.razaoSocial.trim()}\nValor: ${formatCurrency(valorServico)}\nAmbiente: ${ambiente === 'producao' ? 'PRODUÇÃO' : 'Homologação'}`,
+            [
+                { text: 'Revisar', style: 'cancel' },
+                {
+                    text: 'Transmitir NFS-e',
+                    style: ambiente === 'producao' ? 'destructive' : 'default',
+                    onPress: () => void submitEmission(),
+                },
+            ],
+        );
+    };
+
+    const submitEmission = async () => {
+        if (!selectedClient) return;
         setLoading(true);
+        setErrorMessage(null);
+        setResult(null);
         try {
-            const payload = {
-                ambienteEmissao,
-                serie,
-                numeroNfe: Number(numeroNfe) || 1,
-                naturezaOperacao,
-                tipoOperacao: '1',
-                formatoImpressaoDanfe: '1',
-                tipoEmissao: '1',
-                finalidadeEmissao: '1',
-                consumidorFinal: '0',
-                indicadorPresencaComprador: '0',
-                emitente: {
-                    cnpj: onlyDigits(selectedClient.cnpj),
-                    razaoSocial: selectedClient.legalName,
-                    nomeFantasia: selectedClient.tradeName ?? selectedClient.legalName,
-                    inscricaoEstadual: selectedClient.stateRegistration ?? '',
-                    inscricaoMunicipal: selectedClient.municipalRegistration ?? '',
-                    cnaeFiscal: '',
-                    codigoRegimeTributario: selectedClient.taxRegime ?? '3',
-                    endereco: selectedClient.address,
+            const payload: EmitirNfseRequest = {
+                ambiente,
+                tomador: {
+                    ...(onlyDigits(tomador.document) ? { documento: onlyDigits(tomador.document) } : {}),
+                    razaoSocial: tomador.razaoSocial.trim(),
+                    ...(tomador.email.trim() ? { email: tomador.email.trim() } : {}),
+                    ...(tomador.codigoMunicipio.trim() ? { codigoMunicipio: tomador.codigoMunicipio.trim() } : {}),
                 },
-                destinatario: {
-                    cnpj: onlyDigits(recipient.document),
-                    nomeRazaoSocial: recipient.name,
-                    inscricaoEstadual: recipient.ie,
-                    indicadorIe: recipient.ie ? '1' : '9',
-                    email: recipient.email,
-                    endereco: {
-                        logradouro: recipient.street,
-                        numero: recipient.number,
-                        bairro: recipient.neighborhood,
-                        codigoMunicipio: recipient.cityCode,
-                        nomeMunicipio: recipient.city,
-                        uf: recipient.uf,
-                        cep: onlyDigits(recipient.cep),
-                        codigoPais: '1058',
-                        nomePais: 'Brasil',
-                    },
+                dataCompetencia,
+                servico: {
+                    codigoMunicipioPrestacao: servico.codigoMunicipioPrestacao.trim(),
+                    codigoTributacaoNacional: servico.codigoTributacaoNacional.trim(),
+                    ...(servico.codigoTributacaoMunicipio.trim() ? { codigoTributacaoMunicipio: servico.codigoTributacaoMunicipio.trim() } : {}),
+                    descricao: servico.descricao.trim(),
+                    valor: valorServico,
+                    ...(aliquotaPercentual !== null ? { aliquotaIssPercentual: aliquotaPercentual } : {}),
+                    tributacaoIss: servico.tributacaoIss,
+                    issRetido: servico.issRetido,
                 },
-                produtos: items.filter((item) => item.descricao.trim()).map((item) => {
-                    const quantity = parseNumber(item.quantidade);
-                    const unitPrice = parseNumber(item.valorUnitario);
-                    const itemTotal = quantity * unitPrice;
-                    return {
-                        codigoProduto: item.codigo,
-                        descricao: item.descricao,
-                        ncmSh: item.ncm,
-                        cfop: item.cfop,
-                        unidadeComercial: item.unidade,
-                        quantidadeComercial: quantity,
-                        valorUnitarioComercial: unitPrice,
-                        valorBruto: itemTotal,
-                        unidadeTributavel: item.unidade,
-                        quantidadeTributavel: quantity,
-                        valorUnitarioTributavel: unitPrice,
-                        valorFrete: 0,
-                        valorSeguro: 0,
-                        valorDesconto: 0,
-                        valorOutrasDespesas: 0,
-                        indicadorComposicaoTotal: '1',
-                        impostos: {
-                            icms: {
-                                cst: '00',
-                                origem: '0',
-                                baseCalculo: itemTotal,
-                                modalidadeBaseCalculo: '3',
-                                aliquota: 0,
-                                valor: 0,
-                                baseCalculoSt: 0,
-                                modalidadeBaseCalculoSt: '4',
-                                aliquotaSt: 0,
-                                valorSt: 0,
-                                mvaAjustado: 0,
-                                percentualReducaoBaseCalculo: 0,
-                                percentualDiferimento: 0,
-                                valorIcmsDiferido: 0,
-                                valorIcmsOperacao: 0,
-                                valorDesonerado: 0,
-                                percentualFcp: 0,
-                                valorFcp: 0,
-                            },
-                            pis: { cst: '01', baseCalculo: itemTotal, aliquota: 0, valor: 0 },
-                            cofins: { cst: '01', baseCalculo: itemTotal, aliquota: 0, valor: 0 },
-                        },
-                    };
-                }),
-                transporte: { modalidadeFrete: '9' },
-                pagamentos: [{ meioPagamento: '01', valor: total }],
-                notasReferenciadas: [],
-                informacoesAdicionais: additionalInfo,
-                informacoesAdicionaisFisco: '',
+                ...(referencia.trim() ? { referencia: referencia.trim() } : {}),
             };
-            const response = await emitirNfe(payload, gerarDanfe, selectedClient.id);
-            setResult(JSON.stringify(response.data ?? response, null, 2));
+            const response = await emitirNfse(payload, selectedClient.id);
+            setResult(response.data ?? response);
         } catch (error) {
-            Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível emitir a NFe.');
+            setErrorMessage(error instanceof Error ? error.message : 'Não foi possível emitir a NFS-e.');
         } finally {
             setLoading(false);
         }
@@ -367,12 +350,12 @@ export default function EmitirScreen() {
 
     return (
         <Screen>
-            <Stack.Screen options={{ title: 'Emitir NFe' }} />
+            <Stack.Screen options={{ title: 'Emitir NFS-e' }} />
 
             <PageHero
                 eyebrow="Emissão"
-                title="Emitir NFe"
-                subtitle="Preencha os dados por etapas. Campos com * são obrigatórios."
+                title="Emitir NFS-e"
+                subtitle="Preencha os dados do serviço e do tomador por etapas."
                 icon="🧾"
                 colors={['#0EA5E9', '#4F46E5', '#7C3AED']}>
                 <View style={styles.heroSteps}>
@@ -386,126 +369,39 @@ export default function EmitirScreen() {
 
             <Section
                 step={1}
-                title="Emitente"
-                description="Escolha uma empresa cadastrada. Os dados fiscais serão preenchidos automaticamente."
+                title="Prestador"
+                description="Escolha a empresa que prestará o serviço. Os dados fiscais serão preenchidos automaticamente."
                 gradient={['#4F46E5', '#7C3AED']}>
-                <View style={styles.field}>
-                    <Text style={styles.label}>Cliente emitente</Text>
-                    <View style={styles.clientPicker}>
-                        <TextInput
-                            value={clientSearch}
-                            onChangeText={(value) => {
-                                setClientSearch(value);
-                                setClientDropdownOpen(true);
-                            }}
-                            onFocus={() => setClientDropdownOpen(true)}
-                            placeholder="Pesquisar por razão social ou CNPJ"
-                            placeholderTextColor={Palette.muted}
-                            style={styles.clientSearchInput}
-                            autoCapitalize="sentences"
+                <ClientPicker
+                    clients={clients}
+                    selectedClientId={selectedClientId}
+                    onSelect={setSelectedClientId}
+                    label="Emitente"
+                    hint="A emissão usa o certificado digital A1 e o perfil fiscal NFS-e deste emitente."
+                />
+                {selectedClient && (missingProfile.length > 0 || selectedCertificateUnavailable) ? (
+                    <>
+                        <InlineNotice
+                            tone="warning"
+                            message={[
+                                missingProfile.length ? `Perfil fiscal incompleto: ${missingProfile.join(', ')}.` : '',
+                                !selectedCertificate ? 'Certificado A1 ausente.' : selectedCertificateUnavailable ? 'Certificado A1 vencido ou inativo.' : '',
+                            ].filter(Boolean).join(' ')}
                         />
-                        <Pressable
-                            onPress={() => setClientDropdownOpen((open) => !open)}
-                            style={styles.dropdownButton}
-                            accessibilityLabel={clientDropdownOpen ? 'Fechar lista de clientes' : 'Abrir lista de clientes'}>
-                            <Text style={styles.dropdownIcon}>{clientDropdownOpen ? '▴' : '▾'}</Text>
-                        </Pressable>
-                    </View>
-                </View>
-                {clientDropdownOpen && (
-                    <View style={styles.clientList}>
-                        {filteredClients.map((client) => (
-                            <Pressable
-                                key={client.id}
-                                onPress={() => {
-                                    setSelectedClientId(client.id);
-                                    setClientSearch('');
-                                    setClientDropdownOpen(false);
-                                }}
-                                style={[styles.clientOption, client.id === selectedClientId && styles.clientOptionSelected]}>
-                                <Text style={styles.clientOptionTitle}>{client.legalName}</Text>
-                                <Text style={styles.clientOptionText}>{client.tradeName || 'Sem nome fantasia'} · CNPJ {client.cnpj}</Text>
-                            </Pressable>
-                        ))}
-                        {!clients.length && <Text style={styles.hint}>Cadastre um cliente para começar.</Text>}
-                        {!!clients.length && !filteredClients.length && <Text style={styles.hint}>Nenhum cliente encontrado.</Text>}
-                    </View>
-                )}
-                {!!selectedClient && !clientDropdownOpen && (
-                    <View style={styles.selectedClientBox}>
-                        <Text style={styles.selectedClientText}>
-                            ✅ Selecionado: {selectedClient.legalName} · CNPJ {selectedClient.cnpj}
-                        </Text>
-                    </View>
-                )}
+                        <Link href="/clientes" style={styles.readinessLink}>
+                            Completar cadastro do emitente →
+                        </Link>
+                    </>
+                ) : null}
             </Section>
 
             <Section
                 step={2}
-                title="Dados da nota"
-                description="Defina o ambiente e a operação da emissão."
-                gradient={['#0EA5E9', '#3B82F6']}>
-                <View style={styles.choiceRow}>
-                    <Text style={styles.label}>Ambiente</Text>
-                    <View style={styles.choiceGroup}>
-                        {(['2', '1'] as const).map((value) => {
-                            const selected = ambienteEmissao === value;
-                            const activeColor = value === '2' ? Palette.amber : Palette.emerald;
-                            return (
-                                <Pressable
-                                    key={value}
-                                    onPress={() => setAmbienteEmissao(value)}
-                                    style={[styles.choice, selected && { backgroundColor: activeColor, borderColor: activeColor }]}>
-                                    <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>
-                                        {value === '2' ? 'Homologação' : 'Produção'}
-                                    </Text>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-                </View>
-                <View style={styles.twoColumns}>
-                    <Field label="Série" value={serie} onChangeText={setSerie} keyboardType="numeric" required />
-                    <Field label="Número da NFe" value={numeroNfe} onChangeText={setNumeroNfe} keyboardType="numeric" required />
-                </View>
-                <Field label="Natureza da operação" value={naturezaOperacao} onChangeText={setNaturezaOperacao} required />
-                <View style={styles.presetBox}>
-                    <View style={styles.presetCopy}>
-                        <Text style={styles.presetTitle}>⚡ Preset de dados da nota</Text>
-                        <Text style={styles.presetDescription}>Natureza da operação e informações adicionais.</Text>
-                    </View>
-                    {notePresets.length > 0 && (
-                        <View style={styles.presetOptions}>
-                            {notePresets.map((preset) => (
-                                <Pressable
-                                    key={preset.id}
-                                    onPress={() => applyNotePreset(preset)}
-                                    style={[styles.presetButton, activeNotePreset === preset.id && styles.presetButtonSelected]}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Aplicar preset ${preset.name}`}>
-                                    <Text style={[styles.presetButtonText, activeNotePreset === preset.id && styles.presetButtonTextSelected]}>
-                                        {activeNotePreset === preset.id ? `${preset.name} aplicado` : preset.name}
-                                    </Text>
-                                </Pressable>
-                            ))}
-                        </View>
-                    )}
-                    {!notePresets.length && <Text style={styles.presetHint}>Nenhum preset salvo.</Text>}
-                    <Link href="/presets" asChild>
-                        <Pressable style={styles.managePresetsButton}>
-                            <Text style={styles.managePresetsText}>Gerenciar presets →</Text>
-                        </Pressable>
-                    </Link>
-                </View>
-            </Section>
-
-            <Section
-                step={3}
-                title="Destinatário"
-                description="Informe quem receberá a mercadoria ou serviço."
+                title="Tomador"
+                description="Informe quem contratou o serviço."
                 gradient={['#059669', '#10B981']}>
                 <PresetSelector
-                    title="Preset de destinatário"
+                    title="Preset de tomador"
                     presets={recipientPresets.map((preset) => ({ id: preset.id, name: preset.name }))}
                     activeId={activeRecipientPreset}
                     onSelect={(id) => {
@@ -513,114 +409,128 @@ export default function EmitirScreen() {
                         if (preset) applyRecipientPreset(preset);
                     }}
                 />
-                <Field label="CPF ou CNPJ" value={recipient.document} onChangeText={(value) => updateRecipient('document', value)} keyboardType="numeric" placeholder="Opcional" />
-                <Field label="Nome ou razão social" value={recipient.name} onChangeText={(value) => updateRecipient('name', value)} required />
+                <Field label="CPF ou CNPJ" value={tomador.document} onChangeText={(value) => updateTomador('document', formatCpfOrCnpj(value))} keyboardType="numeric" placeholder="Opcional" />
+                <Field label="Nome ou razão social" value={tomador.razaoSocial} onChangeText={(value) => updateTomador('razaoSocial', value)} required />
                 <View style={styles.twoColumns}>
-                    <Field label="E-mail" value={recipient.email} onChangeText={(value) => updateRecipient('email', value)} keyboardType="email-address" />
-                    <Field label="Inscrição estadual" value={recipient.ie} onChangeText={(value) => updateRecipient('ie', value)} />
+                    <Field label="E-mail" value={tomador.email} onChangeText={(value) => updateTomador('email', value)} keyboardType="email-address" />
+                    <Field label="Código do município (IBGE)" value={tomador.codigoMunicipio} onChangeText={(value) => updateTomador('codigoMunicipio', value)} keyboardType="numeric" placeholder="Opcional" />
                 </View>
-                <View style={styles.separator} />
-                <Text style={styles.subheading}>🏠 Endereço</Text>
-                <Field label="Logradouro" value={recipient.street} onChangeText={(value) => updateRecipient('street', value)} required />
+            </Section>
+
+            <Section
+                step={3}
+                title="Serviço"
+                description="Descreva o serviço prestado, o valor e a tributação do ISS."
+                gradient={['#F59E0B', '#F97316']}>
+                <PresetSelector
+                    title="Preset de serviço (NFS-e)"
+                    presets={servicePresets.map((preset) => ({ id: preset.id, name: preset.name }))}
+                    activeId={activeServicePreset}
+                    onSelect={(id) => {
+                        const preset = servicePresets.find((item) => item.id === id);
+                        if (preset) applyServicePreset(preset);
+                    }}
+                />
+                {(!!servico.localPrestacao || !!servico.informacoesAdicionais) && (
+                    <View style={styles.serviceHintBox}>
+                        {!!servico.localPrestacao && (
+                            <Text style={styles.serviceHintText}>Local da prestação: {servico.localPrestacao}</Text>
+                        )}
+                        {!!servico.informacoesAdicionais && (
+                            <Text style={styles.serviceHintText}>{servico.informacoesAdicionais}</Text>
+                        )}
+                    </View>
+                )}
+                <Field
+                    label="Descrição do serviço"
+                    value={servico.descricao}
+                    onChangeText={(value) => updateServico('descricao', value)}
+                    required
+                    multiline
+                    placeholder="Ex.: Produção e realização de show/evento musical"
+                />
                 <View style={styles.twoColumns}>
-                    <Field label="Número" value={recipient.number} onChangeText={(value) => updateRecipient('number', value)} />
-                    <Field label="CEP" value={recipient.cep} onChangeText={(value) => updateRecipient('cep', value)} keyboardType="numeric" />
+                    <Field label="Código de tributação nacional" value={servico.codigoTributacaoNacional} onChangeText={(value) => updateServico('codigoTributacaoNacional', value)} keyboardType="numeric" required placeholder="6 dígitos" />
+                    <Field label="Código de tributação municipal" value={servico.codigoTributacaoMunicipio} onChangeText={(value) => updateServico('codigoTributacaoMunicipio', value)} placeholder="Opcional" />
                 </View>
-                <Field label="Bairro" value={recipient.neighborhood} onChangeText={(value) => updateRecipient('neighborhood', value)} />
+                <Field label="Município da prestação (código IBGE)" value={servico.codigoMunicipioPrestacao} onChangeText={(value) => updateServico('codigoMunicipioPrestacao', value)} keyboardType="numeric" required placeholder="7 dígitos" />
                 <View style={styles.twoColumns}>
-                    <Field label="Cidade" value={recipient.city} onChangeText={(value) => updateRecipient('city', value)} />
-                    <Field label="UF" value={recipient.uf} onChangeText={(value) => updateRecipient('uf', value.toUpperCase())} />
+                    <Field label="Valor do serviço (R$)" value={servico.valor} onChangeText={(value) => updateServico('valor', formatCurrencyInput(value))} keyboardType="numeric" required placeholder="0,00" />
+                    <Field label="Alíquota ISS (%)" value={servico.aliquotaIss} onChangeText={(value) => updateServico('aliquotaIss', value)} keyboardType="numeric" placeholder="Ex.: 2" />
                 </View>
-                <Field label="Código do município" value={recipient.cityCode} onChangeText={(value) => updateRecipient('cityCode', value)} keyboardType="numeric" />
+                <View style={styles.field}>
+                    <Text style={styles.label}>Enquadramento do ISS</Text>
+                    <View style={styles.choiceGroup}>
+                        {([
+                            ['1', 'Tributável'],
+                            ['2', 'Imunidade'],
+                            ['3', 'Exportação'],
+                            ['4', 'Não incidência'],
+                        ] as const).map(([value, label]) => {
+                            const selected = servico.tributacaoIss === value;
+                            return (
+                                <Pressable
+                                    key={value}
+                                    onPress={() => updateServico('tributacaoIss', value)}
+                                    style={[styles.choice, selected && { backgroundColor: Palette.indigo, borderColor: Palette.indigo }]}>
+                                    <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>{label}</Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                </View>
+                <View style={styles.choiceRow}>
+                    <View style={styles.switchCopy}>
+                        <Text style={styles.label}>ISS retido pelo tomador</Text>
+                        <Text style={styles.switchHint}>Ative quando o tomador for responsável pela retenção do ISS.</Text>
+                    </View>
+                    <Switch
+                        value={servico.issRetido}
+                        onValueChange={(value) => updateServico('issRetido', value)}
+                        trackColor={{ false: Palette.borderStrong, true: '#F9A8D4' }}
+                        thumbColor={servico.issRetido ? Palette.pink : Palette.white}
+                        ios_backgroundColor={Palette.borderStrong}
+                    />
+                </View>
             </Section>
 
             <Section
                 step={4}
-                title="Produtos"
-                description="Adicione os itens. O total e o pagamento são calculados automaticamente."
-                gradient={['#F59E0B', '#F97316']}>
-                <PresetSelector
-                    title="Preset de produto (aplica no primeiro item)"
-                    presets={productPresets.map((preset) => ({ id: preset.id, name: preset.name }))}
-                    activeId={activeProductPreset}
-                    onSelect={(id) => {
-                        const preset = productPresets.find((item) => item.id === id);
-                        if (preset) applyProductPreset(preset);
-                    }}
-                />
-                {items.map((item, index) => (
-                    <View key={`${index}-${item.codigo}`} style={styles.itemCard}>
-                        <View style={styles.itemHeader}>
-                            <Text style={styles.itemBadge}>Item {index + 1}</Text>
-                            {items.length > 1 && (
-                                <Pressable
-                                    onPress={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                                    style={styles.removeButton}>
-                                    <Text style={styles.removeText}>Remover</Text>
-                                </Pressable>
-                            )}
-                        </View>
-                        <View style={styles.twoColumns}>
-                            <Field label="Código" value={item.codigo} onChangeText={(value) => updateItem(index, 'codigo', value)} />
-                            <Field label="Unidade" value={item.unidade} onChangeText={(value) => updateItem(index, 'unidade', value.toUpperCase())} />
-                        </View>
-                        <Field label="Descrição" value={item.descricao} onChangeText={(value) => updateItem(index, 'descricao', value)} required />
-                        <View style={styles.twoColumns}>
-                            <Field label="Quantidade" value={item.quantidade} onChangeText={(value) => updateItem(index, 'quantidade', value)} keyboardType="numeric" required />
-                            <Field label="Valor unitário" value={item.valorUnitario} onChangeText={(value) => updateItem(index, 'valorUnitario', value)} keyboardType="numeric" required />
-                        </View>
-                        <View style={styles.twoColumns}>
-                            <Field label="NCM" value={item.ncm} onChangeText={(value) => updateItem(index, 'ncm', value)} keyboardType="numeric" />
-                            <Field label="CFOP" value={item.cfop} onChangeText={(value) => updateItem(index, 'cfop', value)} keyboardType="numeric" />
-                        </View>
-                        <Text style={styles.itemTotal}>
-                            Total do item: R$ {(parseNumber(item.quantidade) * parseNumber(item.valorUnitario)).toFixed(2)}
-                        </Text>
-                    </View>
-                ))}
-                <Pressable
-                    onPress={() => setItems((current) => [...current, { ...emptyItem, codigo: String(current.length + 1) }])}
-                    style={styles.secondaryButton}>
-                    <Text style={styles.secondaryButtonText}>+ Adicionar produto</Text>
-                </Pressable>
-                <View style={styles.totalBox}>
-                    <Text style={styles.totalLabel}>Total da nota</Text>
-                    <Text style={styles.total}>R$ {total.toFixed(2)}</Text>
-                </View>
-            </Section>
-
-            <Section
-                step={5}
                 title="Finalização"
-                description="Revise as informações antes de transmitir a nota."
+                description="Revise as informações antes de transmitir a NFS-e."
                 gradient={['#EC4899', '#F43F5E']}>
-                <View style={styles.choiceRow}>
-                    <View style={styles.switchCopy}>
-                        <Text style={styles.label}>Gerar DANFE em PDF</Text>
-                        <Text style={styles.switchHint}>O arquivo será gerado junto com a nota.</Text>
-                    </View>
-                    <Switch
-                        value={gerarDanfe}
-                        onValueChange={setGerarDanfe}
-                        trackColor={{ false: Palette.borderStrong, true: '#F9A8D4' }}
-                        thumbColor={gerarDanfe ? Palette.pink : Palette.white}
-                        ios_backgroundColor={Palette.borderStrong}
+                <AmbienteSelector value={ambiente} onChange={setAmbiente} />
+                {ambiente === 'producao' ? (
+                    <InlineNotice
+                        tone="error"
+                        message="Você está em PRODUÇÃO. A transmissão emitirá uma nota fiscal real e não poderá ser desfeita."
                     />
+                ) : null}
+                <Field label="Referência" value={referencia} onChangeText={setReferencia} placeholder="Opcional (ex.: nome do evento)" />
+                <Field label="Data de competência" value={dataCompetencia} onChangeText={setDataCompetencia} required placeholder="AAAA-MM-DD" />
+                <View style={styles.totalBox}>
+                    <View style={styles.totalColumn}>
+                        <Text style={styles.totalLabel}>Valor do serviço</Text>
+                        <Text style={styles.total}>{formatCurrency(valorServico)}</Text>
+                    </View>
+                    <View style={styles.totalColumn}>
+                        <Text style={styles.totalLabel}>ISS estimado{aliquotaPercentual !== null ? ` (${aliquotaPercentual}%)` : ''}</Text>
+                        <Text style={styles.totalSecondary}>{formatCurrency(valorIss)}</Text>
+                    </View>
                 </View>
-                <Field label="Informações adicionais" value={additionalInfo} onChangeText={setAdditionalInfo} placeholder="Opcional" />
                 <AppButton
-                    label={loading ? 'Enviando...' : 'Emitir NFe'}
+                    label={loading ? 'Enviando...' : 'Emitir NFS-e'}
                     onPress={handleEmitir}
                     loading={loading}
                     icon="🚀"
                     gradient={['#4F46E5', '#7C3AED', '#EC4899']}
                 />
+                {errorMessage ? <InlineNotice message={errorMessage} /> : null}
             </Section>
 
             {result ? (
                 <View style={styles.resultWrap}>
-                    <Badge label="Emissão concluída" tone="success" icon="✓" />
-                    <ResultPanel title="Resposta da emissão" content={result} icon="🧾" />
+                    <NfseResultCard data={result} title="Emissão concluída" icon="🧾" />
                 </View>
             ) : null}
         </Screen>
@@ -726,14 +636,6 @@ const styles = StyleSheet.create({
         fontSize: 13,
         fontWeight: '800',
     },
-    presetBox: {
-        backgroundColor: Palette.violetSoft,
-        borderColor: '#DFD3FF',
-        borderRadius: 16,
-        borderWidth: 1,
-        gap: 10,
-        padding: 14,
-    },
     presetSelector: {
         backgroundColor: Palette.violetSoft,
         borderColor: '#DFD3FF',
@@ -742,18 +644,10 @@ const styles = StyleSheet.create({
         gap: 10,
         padding: 14,
     },
-    presetCopy: {
-        gap: 3,
-    },
     presetTitle: {
         color: Palette.violet,
         fontSize: 14,
         fontWeight: '800',
-    },
-    presetDescription: {
-        color: Palette.inkSoft,
-        fontSize: 12,
-        lineHeight: 17,
     },
     presetOptions: {
         flexDirection: 'row',
@@ -787,178 +681,20 @@ const styles = StyleSheet.create({
         fontSize: 12,
         lineHeight: 17,
     },
-    managePresetsButton: {
-        alignSelf: 'flex-start',
-        paddingVertical: 2,
-    },
-    managePresetsText: {
-        color: Palette.indigo,
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    clientList: {
-        gap: 8,
-    },
-    clientPicker: {
-        flexDirection: 'row',
-    },
-    clientSearchInput: {
-        flex: 1,
-        backgroundColor: Palette.surfaceMuted,
-        borderColor: Palette.border,
-        borderBottomLeftRadius: 14,
-        borderTopLeftRadius: 14,
-        borderWidth: 1.5,
-        color: Palette.ink,
-        fontSize: 15,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-    },
-    dropdownButton: {
-        alignItems: 'center',
-        backgroundColor: Palette.indigoSoft,
-        borderColor: Palette.border,
-        borderBottomRightRadius: 14,
-        borderTopRightRadius: 14,
-        borderWidth: 1.5,
-        justifyContent: 'center',
-        minWidth: 46,
-    },
-    dropdownIcon: {
-        color: Palette.indigo,
-        fontSize: 18,
-        fontWeight: '800',
-    },
-    clientOption: {
-        backgroundColor: Palette.surface,
-        borderColor: Palette.border,
+    serviceHintBox: {
+        backgroundColor: Palette.amberSoft,
+        borderColor: '#FDE3B0',
         borderRadius: 14,
-        borderWidth: 1.5,
-        gap: 3,
-        padding: 12,
-    },
-    clientOptionSelected: {
-        backgroundColor: Palette.indigoSoft,
-        borderColor: Palette.indigo,
-    },
-    clientOptionTitle: {
-        color: Palette.ink,
-        fontSize: 14,
-        fontWeight: '800',
-    },
-    clientOptionText: {
-        color: Palette.inkSoft,
-        fontSize: 12,
-    },
-    selectedClientBox: {
-        backgroundColor: Palette.emeraldSoft,
-        borderColor: '#B7ECD5',
         borderWidth: 1,
-        borderRadius: 14,
+        gap: 4,
         paddingHorizontal: 12,
         paddingVertical: 10,
     },
-    selectedClientText: {
-        color: Palette.green,
-        fontSize: 13,
-        fontWeight: '700',
-    },
-    hint: {
+    serviceHintText: {
         color: Palette.warning,
-        fontSize: 13,
-    },
-    separator: {
-        borderTopColor: Palette.border,
-        borderTopWidth: 1,
-        marginTop: 2,
-    },
-    subheading: {
-        color: Palette.ink,
-        fontSize: 14,
-        fontWeight: '800',
-    },
-    itemCard: {
-        backgroundColor: Palette.surfaceMuted,
-        borderColor: Palette.border,
-        borderRadius: 18,
-        borderWidth: 1,
-        gap: 12,
-        padding: 14,
-    },
-    itemHeader: {
-        alignItems: 'center',
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        gap: 10,
-    },
-    itemBadge: {
-        backgroundColor: Palette.amberSoft,
-        borderRadius: 999,
-        color: Palette.warning,
-        fontSize: 13,
-        fontWeight: '800',
-        overflow: 'hidden',
-        paddingHorizontal: 12,
-        paddingVertical: 5,
-    },
-    removeButton: {
-        backgroundColor: Palette.roseSoft,
-        borderRadius: 999,
-        paddingHorizontal: 11,
-        paddingVertical: 6,
-    },
-    removeText: {
-        color: Palette.danger,
         fontSize: 12,
-        fontWeight: '800',
-    },
-    itemTotal: {
-        alignSelf: 'flex-start',
-        backgroundColor: Palette.amberSoft,
-        borderRadius: 999,
-        color: Palette.warning,
-        fontSize: 13,
-        fontWeight: '800',
-        overflow: 'hidden',
-        paddingHorizontal: 11,
-        paddingVertical: 5,
-    },
-    secondaryButton: {
-        alignItems: 'center',
-        backgroundColor: Palette.indigoSoft,
-        borderColor: Palette.indigo,
-        borderRadius: 16,
-        borderStyle: 'dashed',
-        borderWidth: 1.5,
-        padding: 13,
-    },
-    secondaryButtonText: {
-        color: Palette.indigo,
-        fontSize: 14,
-        fontWeight: '800',
-    },
-    totalBox: {
-        alignItems: 'center',
-        backgroundColor: Palette.indigoSoft,
-        borderColor: '#D9DCFF',
-        borderRadius: 16,
-        borderWidth: 1,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-    },
-    totalLabel: {
-        color: Palette.inkSoft,
-        fontSize: 14,
-        fontWeight: '700',
-    },
-    total: {
-        color: Palette.indigo,
-        fontSize: 20,
-        fontWeight: '800',
+        lineHeight: 17,
+        fontWeight: '600',
     },
     switchCopy: {
         flex: 1,
@@ -968,7 +704,43 @@ const styles = StyleSheet.create({
         color: Palette.inkSoft,
         fontSize: 12,
     },
+    totalBox: {
+        alignItems: 'center',
+        backgroundColor: Palette.indigoSoft,
+        borderColor: '#D9DCFF',
+        borderRadius: 16,
+        borderWidth: 1,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+    },
+    totalColumn: {
+        gap: 2,
+    },
+    totalLabel: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    total: {
+        color: Palette.indigo,
+        fontSize: 20,
+        fontWeight: '800',
+    },
+    totalSecondary: {
+        color: Palette.violet,
+        fontSize: 18,
+        fontWeight: '800',
+    },
     resultWrap: {
         gap: 10,
+    },
+    readinessLink: {
+        color: Palette.indigo,
+        fontSize: 13,
+        fontWeight: '800',
     },
 });
