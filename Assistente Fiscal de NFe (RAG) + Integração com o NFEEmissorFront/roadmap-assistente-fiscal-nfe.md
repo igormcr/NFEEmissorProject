@@ -6,25 +6,27 @@
 
 ## Estado atual
 
-Este documento descreve o roadmap do serviço futuro `nfe-assistant`. O serviço
-Python/FastAPI, o corpus RAG e a integração do assistente ainda não estão
-implementados neste repositório. O `NFEEmissorFront` já possui a base de
-autenticação, seleção de clientes e integração com o BFF para operações de
-NFe; isso não deve ser confundido com a tela/API do assistente fiscal.
+O serviço `nfe-assistant` (Python/FastAPI), o corpus RAG e a estrutura de
+avaliação já possuem base inicial neste repositório (`nfe-assistant/`). O
+`NFEEmissorFront` já possui autenticação, seleção de emitentes e integração com
+o BFF para operações de NFS-e; o BFF já expõe o proxy `/api/v1/assistente/*`,
+com autenticação, mascaramento de dados sensíveis e remoção de cabeçalhos de
+certificado. A tela/API de chat no Front ainda não está implementada; isso não
+deve ser confundido com a tela/API do assistente fiscal.
 
 ## Visão geral da arquitetura
 
 ```
 NFEEmissorFront (Expo/React/TS)
-   ├── src/app/emitir.tsx, consultar.tsx, status ...   (já existem)
-   ├── src/app/assistente.tsx                           (NOVO: chat fiscal)
-   └── src/lib/assistant-api.ts                         (NOVO: client do assistente)
+   ├── src/app/emitir.tsx, consultar.tsx, status-nfse.tsx ...   (já existem)
+   ├── src/app/assistente.tsx                                   (NOVO: chat fiscal)
+   └── src/lib/assistant-api.ts                                 (NOVO: client do assistente)
             │
             ▼
-   Back-for-front (SQL, dados dos clientes)             (já planejado)
-            │
+   Back-for-front (SQL, emitentes e certificados)               (já existe)
+            │  /api/v1/assistente/* (proxy + mascaramento)
             ▼
-   nfe-assistant (Python + FastAPI)                     (NOVO: RAG + avaliação)
+   nfe-assistant (Python + FastAPI)                             (base inicial: RAG + avaliação)
             │
             ▼
    Postgres + pgvector  |  LLM + embeddings  |  Langfuse/OpenTelemetry
@@ -132,10 +134,10 @@ NFEEmissorFront (Expo/React/TS)
 
 - [ ] Definir contrato da API do assistente (OpenAPI) e tipos em `src/types/`
 - [ ] Criar `src/lib/assistant-api.ts` (client do assistente)
-- [ ] Passar a chamada pelo back-for-front (autenticação, limites e mascaramento centralizados)
+- [ ] Passar a chamada pelo back-for-front (autenticação, limites e mascaramento centralizados) — proxy autenticado com mascaramento implementado em `/api/v1/assistente/*`; limites/rate limiting ainda pendentes
 - [ ] Criar tela `src/app/assistente.tsx` (chat com streaming e citações)
-- [ ] Adicionar botão **"Explicar erro"** na tela de status/consulta quando houver rejeição
-- [ ] Adicionar **"Analisar XML"** a partir de uma NFe emitida/consultada
+- [ ] Adicionar botão **"Explicar erro"** na tela de status/consulta (`status-nfse`/`consultar`) quando houver rejeição
+- [ ] Adicionar **"Analisar XML"** a partir de uma NFS-e emitida/consultada
 - [ ] Citações clicáveis que abrem o trecho da documentação
 - [ ] Botões 👍/👎 salvos no banco e usados para ampliar o dataset
 - [ ] Estados de carregamento e erro tratados na interface

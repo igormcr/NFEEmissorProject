@@ -2,18 +2,18 @@
 
 Plataforma para **emissão de Nota Fiscal de Serviço Eletrônica (NFS-e)** voltada a pequenos negócios e contadores, com foco em uso simples e manuseio seguro de certificados digitais.
 
-O repositório reúne o aplicativo (Front) e o BFF (Backend for Frontend). Um **assistente fiscal com IA (RAG)** está sendo desenvolvido em um repositório separado e será integrado a este projeto.
+O repositório reúne o aplicativo (Front), o BFF (Backend for Frontend), o serviço de integração com a NFS-e e o assistente fiscal com IA (RAG). O assistente também está disponível em repositório separado e sua integração com o app está em evolução.
 
-> **Status:** em desenvolvimento. O Front possui as telas principais; o BFF e a integração com o assistente estão em construção.
+> **Status:** em desenvolvimento. O Front, o BFF e o serviço de NFS-e já possuem os fluxos principais (emitentes, perfil fiscal, certificados A1, presets, emissão, consulta e status). Homologação fiscal ponta a ponta, cancelamento assinado e a interface do assistente no Front ainda estão pendentes.
 
 ## Visão geral
 
 | Módulo | Pasta | Descrição |
 |--------|-------|-----------|
-| Front | [`NFEEmissorFront`](./NFEEmissorFront) | Interface em Expo + React (TypeScript) para emitir NFS-e, gerenciar presets e certificados |
-| BFF | [`NFEEmissorBFF`](./NFEEmissorBFF) | Camada intermediária em Node.js entre o Front e os serviços fiscais (NFS-e): autenticação, dados dos clientes, certificados e roteamento |
-| Integração NFS-e | [`NFEEmissorNFSe`](./NFEEmissorNFSe) | Serviço Node.js separado para emissão, consulta e cancelamento de NFS-e via adaptador do Sistema Nacional |
-| Assistente fiscal (RAG) | [Repositório separado](https://github.com/igormcr/Assistente-Fiscal-de-NFe--RAG----Integra--o-com-o-NFEEmissorFront) | Assistente com IA que explica rejeições e tira dúvidas de preenchimento, citando a documentação oficial |
+| Front | [`NFEEmissorFront`](./NFEEmissorFront) | Interface em Expo + React (TypeScript) para gerenciar emitentes, perfil fiscal, certificados A1, presets e operações de NFS-e |
+| BFF | [`NFEEmissorBFF`](./NFEEmissorBFF) | Camada intermediária em Node.js entre o Front e os serviços fiscais: autenticação, emitentes, custódia de certificados, numeração de DPS e roteamento para NFS-e e assistente |
+| Integração NFS-e | [`NFEEmissorNFSe`](./NFEEmissorNFSe) | Serviço Node.js separado para emissão, consulta e status de NFS-e via adaptador do Sistema Nacional; cancelamento ainda desabilitado |
+| Assistente fiscal (RAG) | [`nfe-assistant`](./nfe-assistant) / [repositório separado](https://github.com/igormcr/Assistente-Fiscal-de-NFe--RAG----Integra--o-com-o-NFEEmissorFront) | Assistente com IA que explica rejeições e tira dúvidas de preenchimento, citando a documentação oficial |
 
 ## Arquitetura
 
@@ -24,7 +24,7 @@ flowchart LR
     B --> N[NFEEmissorNFSe<br/>Node.js<br/>:3010]
     N --> S[Sistema Nacional NFS-e]
     B --> DB[(MS SQL Server)]
-    B -. rota de proxy .-> A[Assistente Fiscal RAG<br/>repositório separado]
+    B -. rota de proxy .-> A[Assistente Fiscal RAG<br/>serviço separado]
     A --> V[(Banco vetorial)]
     A --> L[LLM]
 ```
@@ -36,17 +36,23 @@ flowchart LR
 
 ## Funcionalidades
 
-**Já disponíveis (Front):**
-- Emissão de NFS-e (serviço) por integração com o serviço de NFS-e
-- Consulta, acompanhamento de status e cancelamento de NFS-e
-- Gerenciamento de certificado
+**Já disponíveis:**
+- Cadastro de emitentes com perfil fiscal de NFS-e e cadastro do certificado A1
+- Upload e associação de certificados A1 ao emitente, com validação de CNPJ e metadados
+- Presets de serviço (NFS-e) e de tomador
+- Emissão de NFS-e por meio do BFF e do `NFEEmissorNFSe` (fluxo técnico implementado para homologação)
+- Consulta e acompanhamento de status de NFS-e
+- Tela de Ações NFS-e com aviso de que o cancelamento está indisponível nesta versão (backend desabilitado até a implementação do evento assinado)
+- Autenticação, sessão e seletor de emitente
+- Proxy autenticado do BFF para o assistente fiscal, com mascaramento de dados sensíveis
 - Interface responsiva com suporte web
 
 **Em desenvolvimento:**
-- BFF com autenticação, cadastro de clientes e armazenamento seguro de certificados
-- Migração do Front para consumir o BFF
-- Serviço separado de integração com NFS-e, inicialmente preparado para homologação no Sistema Nacional
-- Assistente fiscal com IA: explicar rejeições, analisar XML e tirar dúvidas, sempre com citação da fonte
+- Homologação fiscal ponta a ponta, regras de ISS/retenções e cobertura municipal
+- Histórico persistido de NFS-e, idempotência/fila de emissão, auditoria e alertas de vencimento de certificado
+- Cancelamento efetivo de NFS-e com XML de evento assinado
+- Integração do assistente fiscal no Front (chat, explicar rejeição e analisar XML)
+- Contrato OpenAPI do BFF, testes, CI/CD e deploy
 
 ## Como rodar
 
@@ -59,7 +65,7 @@ flowchart LR
 
 **1. MS SQL Server + migrações do BFF**
 
-Suba o banco e execute as migrações de `NFEEmissorBFF/database/`.
+Suba o banco e execute as migrações de `NFEEmissorBFF/database/`, incluindo a `004-add-nfse-profile-and-sequences.sql`, que adiciona o perfil fiscal e a tabela de sequência de DPS.
 
 **2. Serviço de NFS-e**
 
@@ -102,30 +108,42 @@ Disponível em http://localhost:8081
 
 Copie os arquivos de exemplo (`.env.example`) de cada módulo e preencha com seus valores. **Nunca** versione chaves, senhas ou certificados.
 
+- **Front:** `EXPO_PUBLIC_BFF_URL` (padrão `http://localhost:3000`). Em desenvolvimento, `EXPO_PUBLIC_SHOW_TEST_CERTS=true` exibe os certificados de exemplo embutidos.
+- **BFF:** `DB_*`, `JWT_SECRET`, `CERTIFICATE_ENCRYPTION_KEY`, `CORS_ORIGINS`, `NFSE_API_URL`, `NFSE_INTERNAL_API_KEY`, `ASSISTANT_API_URL` e `ASSISTANT_INTERNAL_API_KEY`. Use `CORS_ORIGINS` para liberar origens além de `http://localhost:8081` e `http://127.0.0.1:8081`.
+- **NFEEmissorNFSe:** `NFSE_API_HOMOLOGACAO_*` e `NFSE_API_PRODUCAO_*` (URL base, rota de emissão e template de consulta), `NFSE_INTERNAL_API_KEY` e `NFSE_API_TIMEOUT_MS`.
+
+Consulte os READMEs de cada módulo para detalhes.
+
 ## Estrutura do repositório
 
 ```
 NFEEmissorProject/
 ├── NFEEmissorFront/   # App Expo + React (TypeScript)
 │   └── src/
-│       ├── app/          # telas: emitir, consultar, status, certificado
+│       ├── app/          # telas: index, clientes, presets, emitir, consultar, status-nfse, acoes, login
 │       ├── components/   # componentes reutilizáveis
-│       ├── lib/          # client da API e helpers de certificado
-│       ├── constants/ hooks/ types/
+│       ├── hooks/        # hooks compartilhados
+│       ├── lib/          # cliente da API, autenticação, alertas e prontidão do emitente
+│       └── constants/ types/
 ├── NFEEmissorBFF/     # Backend for Frontend (Node.js)
-├── NFEEmissorNFSe/     # Integração isolada com o Sistema Nacional da NFS-e
+│   ├── database/      # migrações SQL
+│   └── src/           # rotas, autenticação, criptografia e proxies de NFS-e e assistente
+├── NFEEmissorNFSe/    # Integração isolada com o Sistema Nacional da NFS-e
+├── nfe-assistant/     # Assistente fiscal (RAG) em Python/FastAPI
 └── README.md
 ```
 
 ## Roadmap
 
-- [x] Telas principais do Front (emitir, consultar, status, certificado)
-- [x] Monorepo com Front e BFF
+- [x] Telas principais do Front (login, emitentes, presets, emitir, consultar, status-nfse, ações)
+- [x] Monorepo com Front, BFF e serviço de NFS-e
 - [ ] BFF: contrato da API (OpenAPI) e documentação das rotas de NFS-e
-- [ ] BFF: certificados criptografados e autenticação
-- [ ] BFF: endpoints de emissão, consulta e status
-- [ ] Front: consumir o BFF, login e cadastro de clientes
-- [ ] Integração com o assistente fiscal (explicar erro, analisar XML, chat com citações)
+- [x] BFF: certificados criptografados e autenticação
+- [x] BFF: endpoints de emissão, consulta e status (proxy para o NFEEmissorNFSe)
+- [x] Front: consumir o BFF, login e cadastro de emitentes
+- [ ] Homologação fiscal ponta a ponta e regras municipais/ISS
+- [ ] Cancelamento assinado de NFS-e (backend)
+- [ ] Integração com o assistente fiscal no Front (explicar erro, analisar XML, chat com citações)
 - [ ] Testes, CI/CD e deploy no Azure
 
 ## Segurança e privacidade
@@ -133,6 +151,7 @@ NFEEmissorProject/
 - Certificados digitais são tratados como dados críticos: armazenamento criptografado e acesso restrito.
 - Dados de clientes não devem ser usados em testes, demos ou capturas de tela; use dados fictícios ou ambiente de homologação.
 - Respostas do assistente de IA são **apoio informativo** e não substituem a validação de um contador.
+- Os certificados de exemplo em `NFEEmissorFront/certs/` são apenas para desenvolvimento e ficam ocultos por padrão; habilite somente em builds de desenvolvimento com `EXPO_PUBLIC_SHOW_TEST_CERTS=true`.
 
 ## Contribuição
 
@@ -145,4 +164,4 @@ GitHub: [@igormcr](https://github.com/igormcr)
 
 ## Licença
 
-Consulte o arquivo `LICENSE` do repositório. _[adicionar a licença escolhida, caso ainda não exista]_
+A licença do projeto ainda precisa ser definida; ainda não há arquivo `LICENSE` no repositório.

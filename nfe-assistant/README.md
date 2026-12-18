@@ -16,7 +16,7 @@ Assistente fiscal (RAG) para o ecossistema NFEEmissor. Serviço separado (FastAP
 
 Requer header `X-Internal-Api-Key` (segredo compartilhado com o BFF).
 
-## Setup rápido
+## Configuração rápida
 ```bash
 cp .env.example .env
 docker compose up -d postgres
