@@ -24,13 +24,16 @@
   assinado.
 - Proxy do BFF para o assistente fiscal (`/api/v1/assistente/*`), com
   mascaramento de dados sensíveis e remoção de cabeçalhos de certificado.
+- Histórico persistido de NFS-e emitidas por emitente e ambiente (`nfse_history`),
+  listado via `GET /api/v1/nfse/historico` e reutilizado no formulário de emissão;
+  a consulta de status também atualiza o status do registro correspondente.
 
-Ainda não foram implementados neste repositório o histórico persistido de
-NFS-e, a idempotência/fila de emissão, a auditoria, os alertas de vencimento de
-certificados, o cancelamento efetivo, a validação fiscal completa em
-homologação e os fluxos completos descritos nos épicos E4/E5/E7/E8/E9. Não
-marcar esses itens como concluídos apenas porque a camada técnica correspondente
-já existe.
+Ainda não foram implementados neste repositório a idempotência/fila de emissão,
+a auditoria, os alertas de vencimento de certificados, o cancelamento efetivo, a
+validação fiscal completa em homologação, a listagem paginada com filtros do
+histórico e os fluxos completos descritos nos épicos E4/E5/E7/E8/E9. Não marcar
+esses itens como concluídos apenas porque a camada técnica correspondente já
+existe.
 
 ## 1. Visão do produto
 

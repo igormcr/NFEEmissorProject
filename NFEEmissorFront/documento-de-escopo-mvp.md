@@ -12,15 +12,18 @@
   e associação ao emitente;
 - emissão e consulta/status de NFS-e por meio do BFF e do `NFEEmissorNFSe`
   (adaptador do Sistema Nacional);
+- histórico persistido de NFS-e emitidas por emitente/ambiente no BFF, usado
+  para reutilizar dados no formulário de emissão e atualizado ao consultar o
+  status;
 - tela de Ações NFS-e preparada apenas para informar que o cancelamento está
   indisponível; o cancelamento permanece desabilitado no backend até a
   implementação do XML de evento assinado. Carta de correção e inutilização de
   numeração não fazem parte do escopo de NFS-e.
 
 Essas entregas não representam a conclusão do MVP de NFS-e. Ainda precisam ser
-definidos os municípios cobertos, as regras de ISS e retenções, o histórico
-persistido, a auditoria e a homologação fiscal. Os campos entre colchetes
-continuam pendentes de validação com a contadora.
+definidos os municípios cobertos, as regras de ISS e retenções, a listagem
+paginada com filtros do histórico, a auditoria e a homologação fiscal. Os campos
+entre colchetes continuam pendentes de validação com a contadora.
 
 | Campo | Valor |
 |---|---|
