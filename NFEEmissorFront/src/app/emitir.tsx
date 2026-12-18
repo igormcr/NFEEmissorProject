@@ -24,9 +24,9 @@ import { useAuth } from '@/hooks/use-auth';
 import { useClients } from '@/hooks/use-clients';
 import { Alert } from '@/lib/alert';
 import { formatCpfOrCnpj, getMissingFiscalProfileFields, isValidCpfOrCnpj } from '@/lib/emitter-readiness';
-import { emitirNfse } from '@/lib/nfe-api';
+import { emitirNfse, listarHistoricoNfse } from '@/lib/nfe-api';
 import { loadPresetCatalog } from '@/lib/preset-storage';
-import type { EmitirNfseRequest, NfseAmbiente } from '@/types/nfe';
+import type { EmitirNfseRequest, NfseAmbiente, NfseHistoricoItem } from '@/types/nfe';
 import type { RecipientPreset, ServicePreset } from '@/types/preset';
 
 const parseNumber = (value: string) => Number(value.replace(',', '.')) || 0;
@@ -39,6 +39,10 @@ const formatCurrencyInput = (value: string) => {
 };
 const onlyDigits = (value: string) => value.replace(/\D/g, '');
 const formatCurrency = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const formatCurrencyValueInput = (value: number) =>
+    value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const parseTributacaoIss = (value: string): '1' | '2' | '3' | '4' =>
+    value === '2' || value === '3' || value === '4' ? value : '1';
 
 const steps = ['Prestador', 'Tomador', 'Serviço', 'Finalização'];
 
@@ -183,6 +187,11 @@ export default function EmitirScreen() {
         return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     });
     const [referencia, setReferencia] = useState('');
+    const [historico, setHistorico] = useState<NfseHistoricoItem[]>([]);
+    const [loadingHistorico, setLoadingHistorico] = useState(false);
+    const [historicoError, setHistoricoError] = useState<string | null>(null);
+    const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
+    const [historyVersion, setHistoryVersion] = useState(0);
 
     useFocusEffect(useCallback(() => {
         if (!user) {
@@ -209,6 +218,37 @@ export default function EmitirScreen() {
         };
     }, [user]));
 
+    useFocusEffect(useCallback(() => {
+        if (!selectedClientId) {
+            setHistorico([]);
+            setLoadingHistorico(false);
+            setHistoricoError(null);
+            setActiveHistoryId(null);
+            return undefined;
+        }
+        let active = true;
+        setLoadingHistorico(true);
+        setHistoricoError(null);
+        setActiveHistoryId(null);
+
+        listarHistoricoNfse(selectedClientId)
+            .then((response) => {
+                if (active) setHistorico(response.data);
+            })
+            .catch((error) => {
+                if (!active) return;
+                setHistorico([]);
+                setHistoricoError(error instanceof Error ? error.message : 'Não foi possível carregar notas anteriores.');
+            })
+            .finally(() => {
+                if (active) setLoadingHistorico(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [selectedClientId, historyVersion]));
+
     const valorServico = parseCurrencyInput(servico.valor);
     const aliquotaPercentual = servico.aliquotaIss.trim() ? parseNumber(servico.aliquotaIss) : null;
     const valorIss = aliquotaPercentual !== null ? valorServico * (aliquotaPercentual / 100) : 0;
@@ -229,6 +269,7 @@ export default function EmitirScreen() {
             codigoMunicipio: preset.codigoMunicipio,
         });
         setActiveRecipientPreset(preset.id);
+        setActiveHistoryId(null);
     };
 
     const applyServicePreset = (preset: ServicePreset) => {
@@ -246,6 +287,34 @@ export default function EmitirScreen() {
             informacoesAdicionais: preset.informacoesAdicionais,
         }));
         setActiveServicePreset(preset.id);
+        setActiveHistoryId(null);
+    };
+
+    const applyHistory = (item: NfseHistoricoItem) => {
+        setTomador({
+            document: item.tomador.documento ? formatCpfOrCnpj(item.tomador.documento) : '',
+            razaoSocial: item.tomador.razaoSocial ?? '',
+            email: item.tomador.email ?? '',
+            codigoMunicipio: item.tomador.codigoMunicipio ?? '',
+        });
+        setServico({
+            ...initialServico,
+            descricao: item.servico.descricao ?? '',
+            codigoTributacaoNacional: item.servico.codigoTributacaoNacional ?? '',
+            codigoTributacaoMunicipio: item.servico.codigoTributacaoMunicipio ?? '',
+            codigoMunicipioPrestacao: item.servico.codigoMunicipioPrestacao ?? '',
+            valor: formatCurrencyValueInput(item.servico.valor ?? 0),
+            aliquotaIss: typeof item.servico.aliquotaIssPercentual === 'number'
+                ? String(item.servico.aliquotaIssPercentual).replace('.', ',')
+                : '',
+            issRetido: Boolean(item.servico.issRetido),
+            tributacaoIss: parseTributacaoIss(item.servico.tributacaoIss),
+        });
+        setDataCompetencia(item.dataCompetencia || dataCompetencia);
+        setReferencia(item.referencia ?? '');
+        setActiveHistoryId(item.id);
+        setActiveRecipientPreset(null);
+        setActiveServicePreset(null);
     };
 
     const handleEmitir = async () => {
@@ -341,6 +410,7 @@ export default function EmitirScreen() {
             };
             const response = await emitirNfse(payload, selectedClient.id);
             setResult(response.data ?? response);
+            setHistoryVersion((version) => version + 1);
         } catch (error) {
             setErrorMessage(error instanceof Error ? error.message : 'Não foi possível emitir a NFS-e.');
         } finally {
@@ -394,6 +464,66 @@ export default function EmitirScreen() {
                     </>
                 ) : null}
             </Section>
+
+            <Card style={styles.historyCard}>
+                <View style={styles.historyHeading}>
+                    <Text style={styles.historyTitle}>🕘 Notas anteriores deste emitente</Text>
+                    <Text style={styles.historyDescription}>
+                        Escolha uma NFS-e já emitida para carregar tomador, serviço, valores e data de competência.
+                    </Text>
+                </View>
+                {!selectedClientId ? (
+                    <Text style={styles.historyHint}>Selecione um emitente para consultar o histórico.</Text>
+                ) : loadingHistorico ? (
+                    <Text style={styles.historyHint}>Carregando notas anteriores...</Text>
+                ) : historicoError ? (
+                    <InlineNotice tone="warning" message={historicoError} />
+                ) : historico.length ? (
+                    <View style={styles.historyList}>
+                        {historico.map((item) => {
+                            const selected = activeHistoryId === item.id;
+                            const createdAt = new Date(item.createdAt);
+                            const dateLabel = Number.isNaN(createdAt.getTime())
+                                ? item.dataCompetencia
+                                : createdAt.toLocaleDateString('pt-BR');
+                            return (
+                                <Pressable
+                                    key={item.id}
+                                    onPress={() => applyHistory(item)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Usar dados da nota de ${dateLabel} para ${item.tomador.razaoSocial}`}
+                                    style={[styles.historyOption, selected && styles.historyOptionSelected]}>
+                                    <View style={styles.historyOptionCopy}>
+                                        <Text style={styles.historyOptionTitle} numberOfLines={1}>
+                                            {item.tomador.razaoSocial}
+                                        </Text>
+                                        <Text style={styles.historyOptionMeta} numberOfLines={2}>
+                                            {dateLabel} · {formatCurrency(item.servico.valor)} · Competência {item.dataCompetencia}
+                                            {item.ambiente === 'producao' ? ' · Produção' : ' · Homologação'}
+                                        </Text>
+                                        <Text style={styles.historyOptionService} numberOfLines={1}>
+                                            {item.servico.descricao}
+                                        </Text>
+                                    </View>
+                                    <Text style={[styles.historyOptionAction, selected && styles.historyOptionActionSelected]}>
+                                        {selected ? 'Carregada ✓' : 'Usar dados'}
+                                    </Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                ) : (
+                    <Text style={styles.historyHint}>
+                        Nenhuma NFS-e emitida para este emitente ainda. Após a primeira emissão, ela aparecerá aqui.
+                    </Text>
+                )}
+                {activeHistoryId ? (
+                    <InlineNotice
+                        tone="warning"
+                        message="Dados carregados de uma nota anterior. Revise a data de competência e o valor antes de transmitir."
+                    />
+                ) : null}
+            </Card>
 
             <Section
                 step={2}
@@ -742,5 +872,74 @@ const styles = StyleSheet.create({
         color: Palette.indigo,
         fontSize: 13,
         fontWeight: '800',
+    },
+    historyCard: {
+        gap: 12,
+    },
+    historyHeading: {
+        gap: 3,
+    },
+    historyTitle: {
+        color: Palette.ink,
+        fontSize: 17,
+        lineHeight: 22,
+        fontWeight: '800',
+        letterSpacing: -0.2,
+    },
+    historyDescription: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        lineHeight: 18,
+    },
+    historyHint: {
+        color: Palette.inkSoft,
+        fontSize: 13,
+        lineHeight: 18,
+    },
+    historyList: {
+        gap: 8,
+    },
+    historyOption: {
+        alignItems: 'center',
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.border,
+        borderRadius: 16,
+        borderWidth: 1.5,
+        flexDirection: 'row',
+        gap: 12,
+        justifyContent: 'space-between',
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+    },
+    historyOptionSelected: {
+        backgroundColor: Palette.indigoSoft,
+        borderColor: Palette.indigo,
+    },
+    historyOptionCopy: {
+        flex: 1,
+        gap: 2,
+    },
+    historyOptionTitle: {
+        color: Palette.ink,
+        fontSize: 14,
+        fontWeight: '800',
+    },
+    historyOptionMeta: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+        lineHeight: 17,
+    },
+    historyOptionService: {
+        color: Palette.muted,
+        fontSize: 12,
+        lineHeight: 17,
+    },
+    historyOptionAction: {
+        color: Palette.indigo,
+        fontSize: 12,
+        fontWeight: '800',
+    },
+    historyOptionActionSelected: {
+        color: Palette.green,
     },
 });

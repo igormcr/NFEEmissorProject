@@ -115,3 +115,16 @@ export type NfseProviderResponse = {
     status: string;
     raw: unknown;
 };
+
+export type NfseHistoricoItem = {
+    id: string;
+    clientId: string;
+    ambiente: NfseAmbiente;
+    providerId: string | null;
+    status: string;
+    dataCompetencia: string;
+    referencia: string | null;
+    tomador: EmitirNfseRequest['tomador'];
+    servico: EmitirNfseRequest['servico'];
+    createdAt: string;
+};

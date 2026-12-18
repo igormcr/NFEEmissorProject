@@ -7,6 +7,7 @@ import type {
     CertificateInfo,
     EmitirNfseRequest,
     NfseAmbiente,
+    NfseHistoricoItem,
     NfseProviderResponse,
 } from '@/types/nfe';
 
@@ -58,6 +59,17 @@ export async function emitirNfse(payload: EmitirNfseRequest, clientId: string) {
         });
     } catch (error) {
         throwApiError(error, 'Não foi possível emitir a NFS-e.');
+    }
+}
+
+export async function listarHistoricoNfse(clientId: string, limit = 10) {
+    try {
+        return await bffApi.get<NfseHistoricoItem[]>('/api/v1/nfse/historico', {
+            headers: { 'X-Client-Id': clientId },
+            params: { limit },
+        });
+    } catch (error) {
+        throwApiError(error, 'Não foi possível carregar o histórico de NFS-e.');
     }
 }
 
