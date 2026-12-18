@@ -3,6 +3,7 @@ import { AppDataSource } from "./data-source.js";
 import { certificateHeaders } from "./certificate-headers.js";
 import { Client } from "./entities/Client.js";
 import { getAuthenticatedUserId } from "./auth.js";
+import { recordNfseHistory, snapshotFromEmissionRequest, updateNfseHistoryStatus } from "./nfse-history.js";
 
 const nfseApiUrl = process.env.NFSE_API_URL ?? "http://localhost:3010";
 const nfseInternalApiKey = process.env.NFSE_INTERNAL_API_KEY?.trim();
@@ -29,6 +30,20 @@ async function selectedClient(request: Request): Promise<Client> {
     });
     if (!client) throw new Error("Client not found");
     return client;
+}
+
+function readProviderResult(text: string): { id: string | null; status: string | null } {
+    try {
+        const parsed: unknown = JSON.parse(text);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { id: null, status: null };
+        const record = parsed as Record<string, unknown>;
+        return {
+            id: typeof record.id === "string" && record.id.trim() ? record.id.trim() : null,
+            status: typeof record.status === "string" && record.status.trim() ? record.status.trim() : null,
+        };
+    } catch {
+        return { id: null, status: null };
+    }
 }
 
 async function nextDpsNumber(clientId: string, ambiente: string, serie: string): Promise<string> {
@@ -108,9 +123,51 @@ export async function proxyNfseRequest(request: Request, response: Response) {
             body: JSON.stringify(body),
         });
         const text = await upstream.text();
+        const userId = getAuthenticatedUserId(request);
         response.status(upstream.status);
         response.setHeader("Content-Type", upstream.headers.get("content-type") ?? "application/json");
         response.send(text);
+
+        if (!upstream.ok) return;
+        const providerResult = readProviderResult(text);
+        if (isEmission && environment) {
+            const snapshot = snapshotFromEmissionRequest(requestBody);
+            if (!snapshot) return;
+            try {
+                await recordNfseHistory({
+                    userId,
+                    clientId: client.id,
+                    ambiente: environment,
+                    providerId: providerResult.id,
+                    status: providerResult.status ?? "recebido",
+                    snapshot,
+                    responseText: text,
+                });
+            } catch {
+                console.error("Could not persist NFS-e history");
+            }
+            return;
+        }
+        if (request.method === "POST" && request.path.startsWith("/status/") && providerResult.status) {
+            let providerId = "";
+            try {
+                providerId = decodeURIComponent(request.path.slice("/status/".length));
+            } catch {
+                providerId = "";
+            }
+            if (!providerId) return;
+            try {
+                await updateNfseHistoryStatus({
+                    userId,
+                    clientId: client.id,
+                    providerId,
+                    status: providerResult.status,
+                    responseText: text,
+                });
+            } catch {
+                console.error("Could not update NFS-e history status");
+            }
+        }
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not process NFS-e request";
         const status = /required|not found|invalid|must be|incomplete|certificate/i.test(message) ? 400 : 502;

@@ -10,6 +10,7 @@ import {
 import { proxyNfseRequest } from "./nfse-proxy.js";
 import { proxyAssistantRequest } from "./assistant-proxy.js";
 import { createClient, deleteClient, listClients, updateClient } from "./client-routes.js";
+import { listNfseHistory } from "./nfse-history.js";
 import { authenticateRequest } from "./auth.js";
 import { currentUser, login, register } from "./auth-routes.js";
 
@@ -59,6 +60,7 @@ app.get("/api/v1/clientes", listClients);
 app.post("/api/v1/clientes", createClient);
 app.put("/api/v1/clientes/:id", updateClient);
 app.delete("/api/v1/clientes/:id", deleteClient);
+app.get("/api/v1/nfse/historico", listNfseHistory);
 app.use("/api/v1/nfse", proxyNfseRequest);
 app.use("/api/v1/assistente", proxyAssistantRequest);
 
