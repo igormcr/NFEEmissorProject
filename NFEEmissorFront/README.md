@@ -1,93 +1,130 @@
 # NFEEmissorFront
 
-Frontend for issuing Nota Fiscal de Serviço Eletrônica (NFS-e) — a
-lightweight Expo + React web UI that uses the NFEEmissorBFF for authentication,
-client management, certificate custody and fiscal operations.
+Frontend para emissão de Nota Fiscal de Serviço Eletrônica (NFS-e) — uma
+interface web leve em Expo + React (TypeScript) que usa o NFEEmissorBFF para
+autenticação, gestão de emitentes, custódia de certificados e operações fiscais.
 
-## Overview
+## Visão geral
 
-NFEEmissorFront is a TypeScript React/Expo frontend that provides an interface
-to issue service electronic invoices (NFS-e). It focuses on
-multi-client workflows, small business usability and keeping certificate
-material out of the device.
+O NFEEmissorFront é um frontend em TypeScript React/Expo que oferece uma
+interface para emitir notas fiscais de serviço (NFS-e). Ele é focado em fluxos
+com múltiplos emitentes, usabilidade para pequenos negócios e na manutenção do
+material do certificado fora do dispositivo.
 
-## Key Features
+## Principais recursos
 
-- Issue NFS-e (service invoice) using the NFEEmissorNFSe integration through the BFF
-- Manage service (NFS-e) and tomador presets
-- Consult NFS-e by identifier and follow its processing status
-- Cancel NFS-e through the BFF integration
-- Authenticate with the BFF and keep the session across app restarts
-- Register and select the client that will issue the NFS-e
-- Upload A1 certificates to the BFF, associate them with clients and display
-  certificate metadata/status
-- Local certificate catalog for development/demo certificates; private
-  certificate material is uploaded to the BFF
-- Responsive UI with web support (React + Expo)
+- Emissão de NFS-e usando a integração com o NFEEmissorNFSe por meio do BFF
+- Gerenciamento de presets de serviço (NFS-e) e de tomador
+- Consulta de NFS-e por identificador e acompanhamento do status de processamento
+- Tela de Ações NFS-e que informa a indisponibilidade do cancelamento nesta versão
+  (o backend permanece desabilitado até a implementação do evento assinado)
+- Autenticação com o BFF e manutenção da sessão (SecureStore no nativo;
+  `sessionStorage` no web, que sobrevive a recargas mas não ao fechamento da aba)
+- Cadastro e seleção de emitentes, incluindo perfil fiscal (inscrição municipal,
+  código IBGE, série da DPS, regime do Simples Nacional e regime especial de
+  tributação) e preenchimento de dados da empresa via BrasilAPI
+- Cadastro e substituição de certificado A1 no fluxo do emitente, com upload
+  para o BFF, associação ao emitente e exibição de metadados/status
+- Catálogo local de certificados de exemplo apenas para desenvolvimento e
+  demonstração; fica oculto por padrão e só é habilitado em builds de
+  desenvolvimento com `EXPO_PUBLIC_SHOW_TEST_CERTS=true`
+- Alternativa web para alertas e confirmações em `src/lib/alert.ts`, usando
+  `window.alert`/`window.confirm` no lugar do `Alert.alert` do React Native Web
+- Interface responsiva com suporte web (React + Expo)
 
-## Quickstart
+## Início rápido
 
-Prerequisites:
+Pré-requisitos:
 
-- Node.js 18+ and npm or yarn
-- (Optional) Expo CLI for native/mobile testing
+- Node.js (versão compatível com o Expo SDK 57) e npm ou yarn
+- (Opcional) Expo CLI para testes em dispositivos móveis/nativos
 
-Install dependencies:
+Instale as dependências:
 
 ```bash
 npm install
-# or
+# ou
 yarn install
 ```
 
-Run the app in web mode:
+Para rodar o app no modo web:
 
 ```bash
-npm start
-# or
-yarn start
+npm run web
+# ou
+yarn web
 ```
 
-The app expects the BFF at `http://localhost:3000` by default. To use another
-URL, set `EXPO_PUBLIC_BFF_URL` before starting Expo:
+O comando `npm start` também está disponível para iniciar o servidor de
+desenvolvimento do Expo e escolher a plataforma no menu.
+
+O app espera o BFF em `http://localhost:3000` por padrão. Para usar outra URL,
+defina `EXPO_PUBLIC_BFF_URL` antes de iniciar o Expo.
+
+No PowerShell:
+
+```powershell
+$env:EXPO_PUBLIC_BFF_URL="http://localhost:3000"
+npm run web
+```
+
+No bash:
 
 ```bash
-EXPO_PUBLIC_BFF_URL=http://localhost:3000 npm start
+EXPO_PUBLIC_BFF_URL=http://localhost:3000 npm run web
 ```
 
-Open the development URL in the browser to view the app.
+Abra a URL de desenvolvimento no navegador para visualizar o app.
 
-## Project Structure (high level)
+Para exibir os certificados de exemplo em desenvolvimento, defina também:
 
-- `src/app/` : route pages and top-level screens (emitir, consultar, status, emitentes, etc.)
-- `src/components/` : reusable components and UI primitives
-- `src/lib/` : BFF API clients, authentication and certificate helpers
-- `src/constants/`, `src/hooks/`, `src/types/` : shared utilities and types
+```powershell
+$env:EXPO_PUBLIC_SHOW_TEST_CERTS="true"
+npm run web
+```
 
-See also: [SKILLS.md](SKILLS.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
+## Estrutura do projeto (alto nível)
 
-## Important Files
+- `src/app/` : páginas de rota e telas principais (index, clientes, presets,
+  emitir, consultar, status-nfse, acoes, login)
+- `src/components/` : componentes reutilizáveis e primitivos de UI
+- `src/lib/` : clientes da API do BFF, autenticação, alertas e helpers de
+  prontidão do emitente
+- `src/constants/`, `src/hooks/`, `src/types/` : utilitários e tipos compartilhados
 
-- [src/lib/nfe-api.ts](src/lib/nfe-api.ts) — API client for NFS-e and BFF interactions
-- [src/lib/auth-api.ts](src/lib/auth-api.ts) — registration, login and current-user API
-- [src/app/emitir.tsx](src/app/emitir.tsx) — issue NFS-e screen
-- [src/app/consultar.tsx](src/app/consultar.tsx) — consult NFS-e screen
-- [src/app/status-nfse.tsx](src/app/status-nfse.tsx) — NFS-e processing status screen
-- [src/app/acoes.tsx](src/app/acoes.tsx) — NFS-e cancellation screen
-- [src/app/clientes.tsx](src/app/clientes.tsx) — emitter, fiscal profile, and certificate onboarding
+Veja também: [SKILLS.md](SKILLS.md) e [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Certificate metadata and readiness come from the BFF. Bundled sample certificates are hidden unless
-the development build explicitly sets `EXPO_PUBLIC_SHOW_TEST_CERTS=true`.
+## Arquivos importantes
 
-## Development notes
+- [src/lib/nfe-api.ts](src/lib/nfe-api.ts) — cliente da API para interações com NFS-e e com o BFF
+- [src/lib/auth-api.ts](src/lib/auth-api.ts) — API de cadastro, login e usuário atual
+- [src/lib/alert.ts](src/lib/alert.ts) — alternativa multiplataforma para alertas e confirmações
+- [src/lib/emitter-readiness.ts](src/lib/emitter-readiness.ts) — validações de CNPJ/CPF, CEP e prontidão fiscal do emitente
+- [src/app/emitir.tsx](src/app/emitir.tsx) — tela de emissão de NFS-e
+- [src/app/consultar.tsx](src/app/consultar.tsx) — tela de consulta de NFS-e
+- [src/app/status-nfse.tsx](src/app/status-nfse.tsx) — tela de status de processamento da NFS-e
+- [src/app/acoes.tsx](src/app/acoes.tsx) — tela de ações NFS-e (aviso de cancelamento indisponível)
+- [src/app/clientes.tsx](src/app/clientes.tsx) — emitente, perfil fiscal e cadastro de certificado
+- [src/app/presets.tsx](src/app/presets.tsx) — presets de serviço e de tomador
+- [src/components/ui/client-picker.tsx](src/components/ui/client-picker.tsx) — seletor de emitente
 
-- Follow TypeScript types in `src/types/` for payload shapes
-- Keep certificate handling secure: do not persist private keys or certificate
-  passwords on the device or check them into source control
-- The emission flow uses NFS-e through the BFF and `NFEEmissorNFSe`. Remaining
-  NFS-e backlog items are tracked in `backlog-nfse-emissor.md` and depend on
-  the provider and municipal rules
+Os metadados e a prontidão do certificado vêm do BFF. Os certificados de exemplo
+embutidos ficam ocultos por padrão, a menos que o build de desenvolvimento defina
+`EXPO_PUBLIC_SHOW_TEST_CERTS=true`.
 
-## License
+## Notas de desenvolvimento
 
-This project includes a LICENSE file in the repository root. Follow its terms when contributing or distributing.
+- Siga os tipos TypeScript em `src/types/` para os formatos de payload
+- Mantenha o manuseio de certificados seguro: não persista chaves privadas nem
+  senhas de certificado no dispositivo e não os envie para o controle de versão
+- O fluxo de emissão usa NFS-e por meio do BFF e do `NFEEmissorNFSe`. Itens
+  restantes do backlog de NFS-e são acompanhados em `backlog-nfse-emissor.md` e
+  dependem do provedor e das regras municipais
+- O Front não chama o `NFEEmissorNFSe` diretamente; todas as operações passam pelo BFF
+- Use `src/lib/alert.ts` em vez de importar `Alert` diretamente de `react-native`,
+  para manter o feedback funcional também no web
+
+## Licença
+
+A licença do projeto ainda precisa ser definida; ainda não há arquivo `LICENSE`
+no repositório.
