@@ -4,18 +4,23 @@
 
 ## Nota de implementação
 
-- frontend Expo/React com autenticação, sessão e operação por cliente;
-- BFF TypeScript/Express com SQL Server, cadastro de clientes e isolamento por
-  usuário;
-- upload de certificado A1 com validação, criptografia do arquivo e da senha e
-  associação ao cliente;
-- emissão, consulta, status, cancelamento, carta de correção e inutilização de
-  NFe por meio do BFF.
+- frontend Expo/React com autenticação, sessão e operação por emitente;
+- BFF TypeScript/Express com SQL Server, cadastro de emitentes com perfil
+  fiscal e isolamento por usuário;
+- upload de certificado A1 com validação de senha e metadados, conferência do
+  CNPJ do certificado com o CNPJ do emitente, criptografia do arquivo e da senha
+  e associação ao emitente;
+- emissão e consulta/status de NFS-e por meio do BFF e do `NFEEmissorNFSe`
+  (adaptador do Sistema Nacional);
+- tela de Ações NFS-e preparada apenas para informar que o cancelamento está
+  indisponível; o cancelamento permanece desabilitado no backend até a
+  implementação do XML de evento assinado. Carta de correção e inutilização de
+  numeração não fazem parte do escopo de NFS-e.
 
 Essas entregas não representam a conclusão do MVP de NFS-e. Ainda precisam ser
-definidos o provedor de NFS-e, os municípios cobertos, as regras de ISS e
-retenções, o histórico persistido, a auditoria e a homologação fiscal. Os
-campos entre colchetes continuam pendentes de validação com a contadora.
+definidos os municípios cobertos, as regras de ISS e retenções, o histórico
+persistido, a auditoria e a homologação fiscal. Os campos entre colchetes
+continuam pendentes de validação com a contadora.
 
 | Campo | Valor |
 |---|---|
@@ -71,7 +76,7 @@ campos entre colchetes continuam pendentes de validação com a contadora.
 - [ ] Cálculo de ISS e retenções aplicáveis: [listar quais]
 - [ ] Consulta e histórico de notas por cliente, com filtros
 - [ ] Download de XML e PDF; envio por [e-mail / WhatsApp]
-- [ ] Cancelamento de nota
+- [ ] Cancelamento de nota (backend desabilitado até a implementação do evento assinado)
 - [ ] Alerta de vencimento de certificado
 - [ ] Acesso por login, com isolamento entre clientes
 - [ ] Uso confortável pelo navegador do celular

@@ -4,22 +4,33 @@
 
 ## Estado atual da implementação
 
-- BFF Express/TypeScript com SQL Server e migrações para usuários, clientes e
-  certificados.
+- BFF Express/TypeScript com SQL Server e migrações para usuários, clientes
+  (emitentes), certificados e sequência de DPS.
 - Cadastro e login com token Bearer, senha com `scrypt` e isolamento por usuário.
-- CRUD de clientes emitentes.
-- Upload de certificado A1, validação do `.pfx`, criptografia do arquivo e da
-  senha e associação a um cliente.
-- Frontend Expo/React com login, cadastro/seleção de clientes, gestão de
-  certificados e emissão de NFe.
-- Cliente HTTP para consultar NFe, consultar status, cancelar, enviar carta de
-  correção e inutilizar numeração.
+- CRUD de emitentes com perfil fiscal de NFS-e (inscrição municipal, código
+  IBGE, série da DPS, regime do Simples Nacional e regime especial de
+  tributação).
+- Upload de certificado A1, validação do `.pfx`, conferência do CNPJ do
+  certificado com o CNPJ do emitente, criptografia do arquivo e da senha e
+  associação ao emitente.
+- Frontend Expo/React com login, cadastro/seleção de emitentes, cadastro de
+  certificado, presets de serviço e de tomador, emissão, consulta e status de
+  NFS-e, além da tela de ações (cancelamento indisponível nesta versão).
+- Proxy autenticado do BFF para o `NFEEmissorNFSe`, que gera e assina a DPS em
+  XML e se comunica com o Sistema Nacional (SEFIN) por ambiente
+  (`homologacao`/`producao`).
+- Cancelamento de NFS-e possui rota no BFF/serviço e tela informativa no Front,
+  mas permanece desabilitado no provedor até a implementação do XML de evento
+  assinado.
+- Proxy do BFF para o assistente fiscal (`/api/v1/assistente/*`), com
+  mascaramento de dados sensíveis e remoção de cabeçalhos de certificado.
 
 Ainda não foram implementados neste repositório o histórico persistido de
-NFS-e, a integração com um provedor de NFS-e, fila/idempotência, auditoria,
-alertas de vencimento e os fluxos completos descritos nos épicos E4/E5/E7/E8.
-Não marcar esses itens como concluídos apenas porque a camada técnica
-correspondente de NFe já existe.
+NFS-e, a idempotência/fila de emissão, a auditoria, os alertas de vencimento de
+certificados, o cancelamento efetivo, a validação fiscal completa em
+homologação e os fluxos completos descritos nos épicos E4/E5/E7/E8/E9. Não
+marcar esses itens como concluídos apenas porque a camada técnica correspondente
+já existe.
 
 ## 1. Visão do produto
 
@@ -32,7 +43,7 @@ correspondente de NFe já existe.
 - O documento principal é a **NFS-e** (serviço: show, cachê, execução musical), não a NFe de produto. Confirmar o enquadramento na lista de serviços da LC 116 (item 12).
 - O padrão nacional da NFS-e (LC 214/2025) é obrigatório para os municípios desde jan/2026, mas a adesão e a emissão pelo ambiente nacional ainda variam por município. Não assumir cobertura total.
 - O backend (BFF) será a única camada que fala com o provedor de emissão e a única que toca em certificados.
-- O provedor de emissão (Emissor Nacional direto ou gateway) **ainda não foi definido**.
+- O provedor de emissão inicial é o Sistema Nacional (SEFIN), implementado em `NFEEmissorNFSe`; a decisão sobre gateway e a validação em homologação seguem em aberto (E0.7).
 
 **Usuária principal:** contadora (mãe do desenvolvedor). **Usuários futuros:** outros contadores, os próprios clientes.
 
@@ -73,12 +84,12 @@ correspondente de NFe já existe.
 **Objetivo:** criar a API que serve o frontend, persiste os dados e integra com o provedor.
 
 - [ ] E1.1 Definir a stack e a estrutura do projeto (ex.: .NET, camadas API / domínio / infraestrutura)
-- [ ] E1.2 Modelar o banco SQL: Usuário, Prestador, Certificado, Tomador, ModeloDeServico, Nota, LogDeAuditoria
+- [ ] E1.2 Modelar o banco SQL: Usuário, Prestador, Certificado, Tomador, ModeloDeServico, Nota, LogDeAuditoria — modelagem parcial implementada (`User`, `Client`, `Certificate`, `nfse_dps_sequences`); Tomador, ModeloDeServico, Nota e LogDeAuditoria pendentes
 - [ ] E1.3 Modelar multi-cliente com `TenantId` desde o início (contadora → clientes)
-- [ ] E1.4 Configurar migrations, seeds de desenvolvimento e ambientes (dev, homologação, produção)
+- [ ] E1.4 Configurar migrations, seeds de desenvolvimento e ambientes (dev, homologação, produção) — migrações SQL implementadas (incluindo a `004`); seeds de desenvolvimento e separação formal de ambientes pendentes
 - [x] E1.5 Implementar autenticação (login, sessão curta, refresh; avaliar MFA) — login e token Bearer de 7 dias implementados; refresh e MFA continuam pendentes
 - [x] E1.6 Implementar autorização por prestador (o usuário só acessa clientes que são dele) — isolamento por usuário implementado no BFF
-- [ ] E1.7 Criar a interface `IEmissorNfse` isolando o provedor, com implementação para homologação
+- [x] E1.7 Criar a interface `IEmissorNfse` isolando o provedor, com implementação para homologação — interface `NfseProvider`, `SistemaNacionalProvider` e endpoints por ambiente implementados; validação em homologação fiscal ainda pendente
 - [ ] E1.8 Padronizar tratamento de erros, validação de entrada e contrato da API (OpenAPI/Swagger)
 - [ ] E1.9 Configuração por ambiente e gestão de segredos (sem segredos no repositório)
 
@@ -94,14 +105,14 @@ correspondente de NFe já existe.
 **Objetivo:** guardar e usar certificados de terceiros com o menor risco possível.
 
 - [ ] E2.1 Decidir o armazenamento: Azure Key Vault (arquivo ou chave mestra) × criptografia em camada de aplicação com envelope encryption
-- [x] E2.2 Endpoint de upload do certificado (.pfx) com validação: formato, senha, validade, CNPJ/CPF do titular × prestador — upload e leitura dos metadados implementados; validação completa do titular ainda pendente
+- [x] E2.2 Endpoint de upload do certificado (.pfx) com validação: formato, senha, validade, CNPJ/CPF do titular × prestador — upload, leitura dos metadados e conferência do CNPJ do certificado contra o CNPJ do emitente implementados; validação completa de titularidade ainda pendente
 - [x] E2.3 Criptografar arquivo e senha separadamente; nunca persistir em texto
 - [x] E2.4 Garantir que nenhum endpoint devolva o arquivo ou a senha (somente metadados: titular, documento, validade, status)
-- [ ] E2.5 Assinatura e transmissão feitas apenas no backend, com o certificado carregado em memória e descartado ao final
+- [x] E2.5 Assinatura e transmissão feitas apenas no backend, com o certificado carregado em memória e descartado ao final — o BFF envia o certificado descriptografado ao `NFEEmissorNFSe` somente durante a chamada; a assinatura XMLDSig e a transmissão ocorrem no serviço de NFS-e
 - [ ] E2.6 Alerta de vencimento de certificado (ex.: 60, 30 e 7 dias) por cliente
 - [ ] E2.7 Fluxo de troca e de revogação/remoção definitiva de certificado
 - [ ] E2.8 Trilha de auditoria: quem usou qual certificado, quando e em qual nota
-- [ ] E2.9 Hardening: HTTPS obrigatório, CORS restrito, rate limiting, headers de segurança, logs sem dados sensíveis
+- [ ] E2.9 Hardening: HTTPS obrigatório, CORS restrito, rate limiting, headers de segurança, logs sem dados sensíveis — allowlist de CORS via `CORS_ORIGINS` e exigência de HTTPS para `NFSE_API_URL` em produção implementadas; rate limiting, headers de segurança e revisão de logs ainda pendentes
 - [ ] E2.10 Varredura de segredos no CI (ex.: gitleaks) e revisão de dependências
 - [ ] E2.11 Backup criptografado do banco e plano de restauração testado
 
@@ -116,9 +127,9 @@ correspondente de NFe já existe.
 
 **Objetivo:** reduzir o trabalho repetitivo por show.
 
-- [x] E3.1 CRUD de prestadores (clientes da contadora): documento, razão/nome, regime, município, inscrição municipal, código de serviço e tributação padrão — cadastro básico implementado; código de serviço e tributação detalhada continuam pendentes
+- [x] E3.1 CRUD de prestadores (clientes da contadora): documento, razão/nome, regime, município, inscrição municipal, código de serviço e tributação padrão — perfil fiscal de NFS-e (IM, IBGE, série, regimes) implementado; código de serviço e tributação detalhada via presets locais no Front, com persistência no backend pendente
 - [ ] E3.2 CRUD de tomadores/contratantes (casas de show, produtoras, prefeituras), com validação de CPF/CNPJ e busca de CEP
-- [ ] E3.3 Modelos de serviço reutilizáveis (descrição, código, alíquota, retenções padrão)
+- [x] E3.3 Modelos de serviço reutilizáveis (descrição, código, alíquota, retenções padrão) — presets de serviço e de tomador implementados no Front (padrões + personalizados em `localStorage`); persistência no backend pendente
 - [ ] E3.4 Seleção do prestador ativo no contexto do usuário
 - [ ] E3.5 Importação em lote de tomadores (CSV), se a descoberta indicar necessidade
 
@@ -132,15 +143,15 @@ correspondente de NFe já existe.
 
 **Objetivo:** emitir a nota de forma confiável, mesmo com falhas do provedor.
 
-- [ ] E4.1 Definir o fluxo de emissão: rascunho → validação → envio → resultado
-- [ ] E4.2 Tipar e validar o payload (campos da NFS-e conforme o provedor escolhido)
+- [ ] E4.1 Definir o fluxo de emissão: rascunho → validação → envio → resultado — fluxo atual é formulário → validação → envio → resultado; rascunho e idempotência pendentes
+- [x] E4.2 Tipar e validar o payload (campos da NFS-e conforme o provedor escolhido) — payload tipado e validado no Front, no BFF e no `NFEEmissorNFSe` (incluindo DPS); conformidade com o XSD oficial ainda pendente
 - [ ] E4.3 Cálculo e conferência de valores: ISS, retenções (ISS, IR, INSS, quando aplicável) e líquido
 - [ ] E4.4 Regras de município e de local de execução do serviço, conforme apurado em E0
 - [ ] E4.5 Idempotência (chave única por emissão) para evitar nota duplicada
 - [ ] E4.6 Processamento assíncrono com fila e reprocessamento (ex.: Hangfire), com status: pendente, autorizada, rejeitada, erro
 - [ ] E4.7 Tradução das rejeições do provedor/município em mensagens compreensíveis
 - [ ] E4.8 Persistir XML enviado, resposta bruta e número/chave da nota
-- [ ] E4.9 Emissão rápida a partir de um modelo ("mesma nota do último show, novo valor e data")
+- [x] E4.9 Emissão rápida a partir de um modelo ("mesma nota do último show, novo valor e data") — tela de emissão carrega tomador, serviço, valores e competência a partir do histórico persistido de NFS-e do emitente no BFF
 - [ ] E4.10 Suporte a municípios fora do padrão nacional (conforme a estratégia definida em E0.7)
 
 **Critérios de aceite:**
@@ -155,10 +166,10 @@ correspondente de NFe já existe.
 **Objetivo:** acompanhar e administrar as notas emitidas.
 
 - [ ] E5.1 Listagem com paginação e filtros: prestador, período, status, tomador, valor
-- [ ] E5.2 Consulta por chave/número e sincronização de status com o provedor
+- [x] E5.2 Consulta por chave/número e sincronização de status com o provedor — telas de consulta e status por identificador implementadas via BFF e `NFEEmissorNFSe`, e o histórico de emissões passou a ser persistido no BFF (tabela `nfse_history`), com atualização de status ao consultar; listagem paginada com filtros pendente (E5.1)
 - [ ] E5.3 Visualização e download de XML e PDF
 - [ ] E5.4 Compartilhamento/reenvio da nota por e-mail ou WhatsApp
-- [ ] E5.5 Cancelamento de nota, com motivo, prazo legal e registro de auditoria
+- [ ] E5.5 Cancelamento de nota, com motivo, prazo legal e registro de auditoria — tela de Ações NFS-e apenas informa indisponibilidade; rota existe no BFF/`NFEEmissorNFSe`, mas o cancelamento permanece desabilitado até o XML de evento assinado
 - [ ] E5.6 Exportação simples de notas por período (CSV) para a contabilidade
 
 **Critérios de aceite:**
@@ -171,15 +182,15 @@ correspondente de NFe já existe.
 
 **Objetivo:** adaptar o app existente ao novo backend e ao contexto multi-cliente.
 
-- [ ] E6.1 Migrar `nfe-api.ts` para consumir o BFF; centralizar cliente HTTP (timeout, interceptors, erro padronizado)
+- [ ] E6.1 Migrar `nfe-api.ts` para consumir o BFF; centralizar cliente HTTP (timeout, interceptors, erro padronizado) — parcialmente implementado: `nfe-api.ts` usa Axios contra o BFF com timeout, interceptor de autenticação e mapeamento de erros; `auth-api.ts` ainda tem cliente próprio
 - [x] E6.2 Usar o BFF como fonte de verdade para upload e status do certificado; remover persistência local de metadados
 - [x] E6.3 Telas de login e sessão
 - [x] E6.4 Seletor de emitente — seleção está disponível nos fluxos de emissão e consulta
-- [ ] E6.5 Telas de cadastro (prestadores, tomadores, modelos)
-- [x] E6.6 Tela de emissão otimizada para celular (poucos campos, uso de modelos) — formulário de emissão NFe implementado; modelos reutilizáveis continuam pendentes
-- [ ] E6.7 Telas de consulta/histórico e de status, com estados de loading, vazio e erro
-- [ ] E6.8 Indicador visual do ambiente ativo (homologação × produção)
-- [ ] E6.9 Gestão de estado e cache (ex.: TanStack Query), ESLint/Prettier e TypeScript em modo strict
+- [ ] E6.5 Telas de cadastro (prestadores, tomadores, modelos) — cadastro de emitentes com perfil fiscal e certificado A1 implementado em `clientes.tsx`; presets de serviço e tomador implementados localmente; CRUD de tomadores no backend pendente
+- [x] E6.6 Tela de emissão otimizada para celular (poucos campos, uso de modelos) — formulário de emissão NFS-e implementado com presets reutilizáveis (armazenados localmente); persistência de modelos no backend pendente
+- [ ] E6.7 Telas de consulta/histórico e de status, com estados de loading, vazio e erro — telas de consulta e status (`status-nfse`) implementadas com resultado e tratamento de erro; listagem/histórico paginado pendente
+- [x] E6.8 Indicador visual do ambiente ativo (homologação × produção) — seletor de ambiente implementado em emitir, consultar e status
+- [ ] E6.9 Gestão de estado e cache (ex.: TanStack Query), ESLint/Prettier e TypeScript em modo strict — TypeScript strict e provider do TanStack Query configurados; ESLint via `expo lint`; a maioria das telas ainda usa estado local/hooks, sem cache de queries
 - [ ] E6.10 Acessibilidade básica e responsividade (web no celular como prioridade)
 
 **Critérios de aceite:**
@@ -220,8 +231,8 @@ correspondente de NFe já existe.
 
 ## E9. Documentação, LGPD e governança
 
-- [ ] E9.1 README atualizado: visão geral, arquitetura (diagrama frontend → BFF → provedor), variáveis de ambiente, como rodar
-- [ ] E9.2 Criar/atualizar `CONTRIBUTING.md` e `SKILLS.md`, referenciados no README
+- [x] E9.1 README atualizado: visão geral, arquitetura (diagrama frontend → BFF → provedor), variáveis de ambiente, como rodar
+- [x] E9.2 Criar/atualizar `CONTRIBUTING.md` e `SKILLS.md`, referenciados no README
 - [ ] E9.3 Documentação da API (OpenAPI) e do fluxo de emissão
 - [ ] E9.4 Mapeamento de dados pessoais e base legal (LGPD); definir papéis: contadora (operadora) e clientes (titulares)
 - [ ] E9.5 Termos de uso e política de privacidade
