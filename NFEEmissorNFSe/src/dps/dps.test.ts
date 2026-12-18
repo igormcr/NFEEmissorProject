@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import tls from "node:tls";
 import { gunzipSync } from "node:zlib";
 import { createSignedTestDps, buildTestCertificate } from "./fixture.js";
+import { readCertificateMaterial } from "../certificate-material.js";
+import { clientErrorStatus } from "../error-status.js";
 import { SistemaNacionalProvider } from "../providers/sistema-nacional-provider.js";
-import { gzipBase64 } from "../transport/sefin-http-client.js";
+import { gzipBase64, parseProviderResponse } from "../transport/sefin-http-client.js";
 import { parseEmitirRequest } from "../validation.js";
 import { verifyDpsXmlSignature } from "./xml-dsig.js";
 
@@ -75,6 +78,39 @@ test("builds, signs and sends an emission to the configured environment", async 
         if (oldStatusPath === undefined) delete process.env.NFSE_API_HOMOLOGACAO_STATUS_PATH_TEMPLATE;
         else process.env.NFSE_API_HOMOLOGACAO_STATUS_PATH_TEMPLATE = oldStatusPath;
     }
+});
+
+test("reads a legacy-encrypted PFX into PEM accepted by TLS under OpenSSL 3", () => {
+    const certificate = buildTestCertificate();
+    const material = readCertificateMaterial(certificate);
+    assert.match(material.privateKeyPem, /BEGIN (RSA )?PRIVATE KEY/);
+    assert.match(material.certificatePem, /BEGIN CERTIFICATE/);
+    assert.match(material.certificateChainPem, /BEGIN CERTIFICATE/);
+    assert.doesNotThrow(() => tls.createSecureContext({
+        key: material.privateKeyPem,
+        cert: material.certificateChainPem,
+    }));
+    assert.throws(
+        () => readCertificateMaterial({ ...certificate, password: "wrong-password" }),
+        /Invalid PFX certificate/,
+    );
+});
+
+test("checks the provider HTTP status before parsing the response body", () => {
+    assert.throws(() => parseProviderResponse(403, "<html>Forbidden</html>"), /NFS-e provider returned HTTP 403/);
+    assert.throws(() => parseProviderResponse(502, "upstream error"), /NFS-e provider returned HTTP 502/);
+    assert.throws(() => parseProviderResponse(200, "<html>Not JSON</html>"), /NFS-e provider returned invalid JSON/);
+    assert.deepEqual(parseProviderResponse(200, '{"chaveAcesso":"abc"}'), { chaveAcesso: "abc" });
+    assert.equal(parseProviderResponse(204, ""), null);
+});
+
+test("classifies provider failures as upstream errors instead of client errors", () => {
+    assert.equal(clientErrorStatus("NFS-e provider returned HTTP 403"), false);
+    assert.equal(clientErrorStatus("NFS-e provider returned invalid JSON"), false);
+    assert.equal(clientErrorStatus("servico.valor must be a positive number"), true);
+    assert.equal(clientErrorStatus("Invalid PFX certificate; verify the file and password"), true);
+    assert.equal(clientErrorStatus("PFX does not contain a private key"), true);
+    assert.equal(clientErrorStatus("NFSE_API_HOMOLOGACAO_EMIT_PATH is not configured"), false);
 });
 
 test("rejects incomplete or malformed fiscal emission data", () => {

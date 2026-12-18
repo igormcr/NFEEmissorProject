@@ -2,6 +2,7 @@ import "dotenv/config";
 import type { Request } from "express";
 import express from "express";
 import { parseCancelarRequest, parseEmitirRequest } from "./validation.js";
+import { clientErrorStatus } from "./error-status.js";
 import { SistemaNacionalProvider } from "./providers/sistema-nacional-provider.js";
 
 const app = express();
@@ -38,10 +39,6 @@ function certificateFromBody(request: Request) {
         throw new Error("Client certificate is invalid");
     }
     return { pfx, password };
-}
-
-function clientErrorStatus(message: string): boolean {
-    return /required|must be|invalid|positive|between|contain|exceeds/i.test(message);
 }
 
 app.post("/api/v1/nfse/emitir", async (request, response) => {

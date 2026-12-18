@@ -1,5 +1,6 @@
 import { gzipSync } from "node:zlib";
 import https from "node:https";
+import { readCertificateMaterial } from "../certificate-material.js";
 import type { Ambiente, ClientCertificate } from "../types.js";
 
 type JsonResponse = {
@@ -28,6 +29,23 @@ export function gzipBase64(xml: string): string {
     return gzipSync(Buffer.from(xml, "utf8")).toString("base64");
 }
 
+/**
+ * Validates the HTTP status before parsing the body, so HTML error pages
+ * (for example IIS 403 responses) are reported as upstream HTTP errors
+ * instead of "invalid JSON" or a client error.
+ */
+export function parseProviderResponse(statusCode: number, text: string): unknown {
+    if (statusCode < 200 || statusCode >= 300) {
+        throw new Error(`NFS-e provider returned HTTP ${statusCode}`);
+    }
+    if (!text) return null;
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new Error("NFS-e provider returned invalid JSON");
+    }
+}
+
 export class SefinHttpClient {
     async getJson(path: string, certificate: ClientCertificate, ambiente: Ambiente): Promise<JsonResponse> {
         return this.request(path, "GET", undefined, certificate, ambiente);
@@ -54,9 +72,12 @@ export class SefinHttpClient {
             throw new Error("NFS-e request path must remain on the configured HTTPS host");
         }
 
+        // Use PEM material extracted by node-forge instead of the raw PFX so
+        // certificates using legacy PFX encryption still work under OpenSSL 3.
+        const material = readCertificateMaterial(certificate);
         const agent = new https.Agent({
-            pfx: certificate.pfx,
-            passphrase: certificate.password,
+            key: material.privateKeyPem,
+            cert: material.certificateChainPem,
             rejectUnauthorized: true,
             keepAlive: false,
         });
@@ -90,20 +111,13 @@ export class SefinHttpClient {
                     });
                     response.on("error", reject);
                     response.on("end", () => {
-                        const text = Buffer.concat(chunks).toString("utf8");
-                        let parsed: unknown = null;
-                        try {
-                            parsed = text ? JSON.parse(text) : null;
-                        } catch {
-                            reject(new Error("NFS-e provider returned invalid JSON"));
-                            return;
-                        }
                         const statusCode = response.statusCode ?? 502;
-                        if (statusCode < 200 || statusCode >= 300) {
-                            reject(new Error(`NFS-e provider returned HTTP ${statusCode}`));
-                            return;
+                        try {
+                            const parsed = parseProviderResponse(statusCode, Buffer.concat(chunks).toString("utf8"));
+                            resolve({ statusCode, body: parsed });
+                        } catch (error) {
+                            reject(error);
                         }
-                        resolve({ statusCode, body: parsed });
                     });
                 });
 
