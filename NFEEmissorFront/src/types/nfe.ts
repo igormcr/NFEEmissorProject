@@ -77,6 +77,19 @@ export type NfseAmbiente = 'homologacao' | 'producao';
 
 export type TributacaoIss = '1' | '2' | '3' | '4';
 
+export type IbsCbsRequest = {
+    codigoIndicadorOperacao: string;
+    indicadorDestinatario: '0' | '1';
+    destinatario?: {
+        documento: string;
+        razaoSocial: string;
+        email?: string;
+    };
+    cst: string;
+    codigoClassificacaoTributaria: string;
+    valorAjusteBaseCalculo?: number;
+};
+
 export type EmitirNfseRequest = {
     ambiente: NfseAmbiente;
     prestador?: {
@@ -91,6 +104,7 @@ export type EmitirNfseRequest = {
         codigoMunicipio?: string;
     };
     dataCompetencia: string;
+    ibsCbs?: IbsCbsRequest;
     servico: {
         codigoMunicipioPrestacao: string;
         codigoTributacaoNacional: string;
@@ -125,6 +139,7 @@ export type NfseHistoricoItem = {
     dataCompetencia: string;
     referencia: string | null;
     tomador: EmitirNfseRequest['tomador'];
+    ibsCbs?: IbsCbsRequest;
     servico: EmitirNfseRequest['servico'];
     createdAt: string;
 };

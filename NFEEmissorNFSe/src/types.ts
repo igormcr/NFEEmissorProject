@@ -31,6 +31,18 @@ export type EmitirNfseRequest = {
         numero: string;
         dataCompetencia: string;
     };
+    ibsCbs?: {
+        codigoIndicadorOperacao: string;
+        indicadorDestinatario: "0" | "1";
+        destinatario?: {
+            documento: string;
+            razaoSocial: string;
+            email?: string;
+        };
+        cst: string;
+        codigoClassificacaoTributaria: string;
+        valorAjusteBaseCalculo?: number;
+    };
     referencia?: string;
 };
 

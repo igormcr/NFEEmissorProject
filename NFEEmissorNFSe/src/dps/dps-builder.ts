@@ -27,6 +27,17 @@ export type DpsInput = {
     tributacaoIss: "1" | "2" | "3" | "4";
     retencaoIss: "1" | "2" | "3";
     aliquotaIssPercentual?: number;
+    ibsCbs?: {
+        codigoIndicadorOperacao: string;
+        indicadorDestinatario: "0" | "1";
+        destinatario?: {
+            documento: string;
+            razaoSocial: string;
+            email?: string;
+        };
+        cst: string;
+        codigoClassificacaoTributaria: string;
+    };
 };
 
 function assertMatch(value: string, expression: RegExp, field: string): void {
@@ -110,6 +121,29 @@ export function buildDpsXml(input: DpsInput, emittedAt = new Date()): string {
     const service = `<serv><locPrest>${element("cLocPrestacao", input.servico.codigoMunicipioPrestacao)}</locPrest><cServ>${element("cTribNac", input.servico.codigoTributacaoNacional)}${municipalTaxCode}${element("xDescServ", input.servico.descricao.trim())}</cServ></serv>`;
     const retention = input.retencaoIss === "1" ? "1" : "2";
     const values = `<valores><vServPrest>${element("vServ", formatMoney(input.valorServico, "valorServico"))}</vServPrest><trib><tribMun>${element("tribISSQN", input.tributacaoIss)}${element("tpRetISSQN", retention)}${percentage}</tribMun><totTrib>${element("indTotTrib", "0")}</totTrib></trib></valores>`;
+    const ibsCbs = input.ibsCbs
+        ? (() => {
+            assertMatch(input.ibsCbs!.codigoIndicadorOperacao, /^\d{6}$/, "ibsCbs.codigoIndicadorOperacao");
+            assertMatch(input.ibsCbs!.cst, /^\d{3}$/, "ibsCbs.cst");
+            assertMatch(input.ibsCbs!.codigoClassificacaoTributaria, /^\d{6}$/, "ibsCbs.codigoClassificacaoTributaria");
+            if (input.ibsCbs!.indicadorDestinatario === "1" && !input.ibsCbs!.destinatario) {
+                throw new Error("ibsCbs.destinatario is required when the recipient differs from the acquirer");
+            }
+            if (input.ibsCbs!.indicadorDestinatario === "0" && input.ibsCbs!.destinatario) {
+                throw new Error("ibsCbs.destinatario must not be provided when the recipient is the acquirer");
+            }
+            const recipient = input.ibsCbs!.destinatario
+                ? (() => {
+                    const destination = input.ibsCbs!.destinatario!;
+                    assertMatch(destination.documento, /^\d{11}$|^\d{14}$/, "ibsCbs.destinatario.documento");
+                    if (!destination.razaoSocial.trim()) throw new Error("ibsCbs.destinatario.razaoSocial is required");
+                    const documentElement = destination.documento.length === 11 ? "CPF" : "CNPJ";
+                    return `<dest>${element(documentElement, destination.documento)}${element("xNome", destination.razaoSocial.trim())}${destination.email ? element("email", destination.email.trim()) : ""}</dest>`;
+                })()
+                : "";
+            return `<IBSCBS>${element("finNFSe", "0")}${element("cIndOp", input.ibsCbs!.codigoIndicadorOperacao)}${element("indDest", input.ibsCbs!.indicadorDestinatario)}${recipient}<valores><trib><gIBSCBS>${element("CST", input.ibsCbs!.cst)}${element("cClassTrib", input.ibsCbs!.codigoClassificacaoTributaria)}</gIBSCBS></trib></valores></IBSCBS>`;
+        })()
+        : "";
     const info = [
         element("tpAmb", environment),
         element("dhEmi", issueDate),
@@ -123,6 +157,7 @@ export function buildDpsXml(input: DpsInput, emittedAt = new Date()): string {
         recipient,
         service,
         values,
+        ibsCbs,
     ].join("");
 
     return `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infDPS Id="${id}">${info}</infDPS></DPS>`;

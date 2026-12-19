@@ -78,6 +78,7 @@ export class SistemaNacionalProvider implements NfseProvider {
             tributacaoIss: request.servico.tributacaoIss,
             retencaoIss: request.servico.issRetido ? "2" : "1",
             aliquotaIssPercentual: request.servico.aliquotaIssPercentual,
+            ibsCbs: request.ibsCbs,
         });
         const signedXml = signDpsXml(xml, certificate);
         const response = await this.http.postSignedDps(config.emitPath, signedXml, certificate, request.ambiente);

@@ -44,7 +44,7 @@ const formatCurrencyValueInput = (value: number) =>
 const parseTributacaoIss = (value: string): '1' | '2' | '3' | '4' =>
     value === '2' || value === '3' || value === '4' ? value : '1';
 
-const steps = ['Prestador', 'Tomador', 'Serviço', 'Finalização'];
+const steps = ['Informações gerais', 'Pessoas', 'Serviço', 'Valores', 'Emitir NFS-e'];
 
 function Field({
     label,
@@ -151,6 +151,16 @@ const initialTomador = {
     codigoMunicipio: '',
 };
 
+const initialIbsCbs = {
+    codigoIndicadorOperacao: '',
+    cst: '',
+    codigoClassificacaoTributaria: '',
+    destinatarioMesmoTomador: true,
+    destinatarioDocumento: '',
+    destinatarioRazaoSocial: '',
+    destinatarioEmail: '',
+};
+
 const initialServico = {
     descricao: '',
     itemListaServico: '',
@@ -182,6 +192,10 @@ export default function EmitirScreen() {
     const [activeRecipientPreset, setActiveRecipientPreset] = useState<string | null>(null);
     const [tomador, setTomador] = useState({ ...initialTomador });
     const [servico, setServico] = useState({ ...initialServico });
+    const [ibsCbs, setIbsCbs] = useState({ ...initialIbsCbs });
+    const [informarIbsCbs, setInformarIbsCbs] = useState(false);
+    const [valorAjusteBaseIbsCbs, setValorAjusteBaseIbsCbs] = useState('');
+    const [activeStep, setActiveStep] = useState(0);
     const [dataCompetencia, setDataCompetencia] = useState(() => {
         const now = new Date();
         return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -252,6 +266,9 @@ export default function EmitirScreen() {
     const valorServico = parseCurrencyInput(servico.valor);
     const aliquotaPercentual = servico.aliquotaIss.trim() ? parseNumber(servico.aliquotaIss) : null;
     const valorIss = aliquotaPercentual !== null ? valorServico * (aliquotaPercentual / 100) : 0;
+    const ibsCbsAvailable = dataCompetencia >= '2026-01-01';
+    const ibsCbsRequired = dataCompetencia >= '2027-01-01';
+    const ibsCbsActive = ibsCbsRequired || (ibsCbsAvailable && informarIbsCbs);
 
     const updateTomador = (field: keyof typeof tomador, value: string) => {
         setTomador((current) => ({ ...current, [field]: value }));
@@ -259,6 +276,10 @@ export default function EmitirScreen() {
 
     const updateServico = (field: keyof typeof servico, value: string | boolean) => {
         setServico((current) => ({ ...current, [field]: value }));
+    };
+
+    const updateIbsCbs = (field: keyof typeof ibsCbs, value: string | boolean) => {
+        setIbsCbs((current) => ({ ...current, [field]: value }));
     };
 
     const applyRecipientPreset = (preset: RecipientPreset) => {
@@ -310,6 +331,19 @@ export default function EmitirScreen() {
             issRetido: Boolean(item.servico.issRetido),
             tributacaoIss: parseTributacaoIss(item.servico.tributacaoIss),
         });
+        setIbsCbs({
+            ...initialIbsCbs,
+            codigoIndicadorOperacao: item.ibsCbs?.codigoIndicadorOperacao ?? '',
+            cst: item.ibsCbs?.cst ?? '',
+            codigoClassificacaoTributaria: item.ibsCbs?.codigoClassificacaoTributaria ?? '',
+            destinatarioMesmoTomador: item.ibsCbs?.indicadorDestinatario !== '1',
+            destinatarioDocumento: item.ibsCbs?.destinatario?.documento
+                ? formatCpfOrCnpj(item.ibsCbs.destinatario.documento)
+                : '',
+            destinatarioRazaoSocial: item.ibsCbs?.destinatario?.razaoSocial ?? '',
+            destinatarioEmail: item.ibsCbs?.destinatario?.email ?? '',
+        });
+        setInformarIbsCbs(Boolean(item.ibsCbs));
         setDataCompetencia(item.dataCompetencia || dataCompetencia);
         setReferencia(item.referencia ?? '');
         setActiveHistoryId(item.id);
@@ -358,6 +392,39 @@ export default function EmitirScreen() {
             Alert.alert('Competência inválida', 'Informe a data de competência no formato AAAA-MM-DD.');
             return;
         }
+        if (ibsCbsActive) {
+            if (!/^\d{6}$/.test(ibsCbs.codigoIndicadorOperacao.trim())) {
+                Alert.alert('Código de operação inválido', 'Informe o código indicador da operação com 6 dígitos.');
+                setActiveStep(2);
+                return;
+            }
+            if (!/^\d{3}$/.test(ibsCbs.cst.trim())) {
+                Alert.alert('CST inválido', 'Informe o Código de Situação Tributária do IBS/CBS com 3 dígitos.');
+                setActiveStep(3);
+                return;
+            }
+            if (!/^\d{6}$/.test(ibsCbs.codigoClassificacaoTributaria.trim())) {
+                Alert.alert('Classificação tributária inválida', 'Informe o código de classificação tributária com 6 dígitos.');
+                setActiveStep(3);
+                return;
+            }
+            if (!ibsCbs.destinatarioMesmoTomador) {
+                const destinatarioDocumento = onlyDigits(ibsCbs.destinatarioDocumento);
+                if (!ibsCbs.destinatarioRazaoSocial.trim() || !isValidCpfOrCnpj(destinatarioDocumento)) {
+                    Alert.alert('Destinatário inválido', 'Informe o nome e um CPF/CNPJ válido do destinatário do serviço.');
+                    setActiveStep(1);
+                    return;
+                }
+            }
+            if (parseCurrencyInput(valorAjusteBaseIbsCbs) > 0) {
+                Alert.alert(
+                    'Ajuste IBS/CBS indisponível',
+                    'O layout DPS configurado ainda não contém o campo de ajuste da base para comércio exterior. O valor não será transmitido.',
+                );
+                setActiveStep(3);
+                return;
+            }
+        }
         if (valorServico <= 0) {
             Alert.alert('Dados obrigatórios', 'Informe um valor de serviço maior que zero.');
             return;
@@ -396,6 +463,28 @@ export default function EmitirScreen() {
                     ...(tomador.codigoMunicipio.trim() ? { codigoMunicipio: tomador.codigoMunicipio.trim() } : {}),
                 },
                 dataCompetencia,
+                ...(ibsCbsActive
+                    ? {
+                        ibsCbs: {
+                            codigoIndicadorOperacao: ibsCbs.codigoIndicadorOperacao.trim(),
+                            indicadorDestinatario: ibsCbs.destinatarioMesmoTomador ? '0' as const : '1' as const,
+                            ...(!ibsCbs.destinatarioMesmoTomador
+                                ? {
+                                    destinatario: {
+                                        documento: onlyDigits(ibsCbs.destinatarioDocumento),
+                                        razaoSocial: ibsCbs.destinatarioRazaoSocial.trim(),
+                                        ...(ibsCbs.destinatarioEmail.trim() ? { email: ibsCbs.destinatarioEmail.trim() } : {}),
+                                    },
+                                }
+                                : {}),
+                            cst: ibsCbs.cst.trim(),
+                            codigoClassificacaoTributaria: ibsCbs.codigoClassificacaoTributaria.trim(),
+                            ...(parseCurrencyInput(valorAjusteBaseIbsCbs) > 0
+                                ? { valorAjusteBaseCalculo: parseCurrencyInput(valorAjusteBaseIbsCbs) }
+                                : {}),
+                        },
+                    }
+                    : {}),
                 servico: {
                     codigoMunicipioPrestacao: servico.codigoMunicipioPrestacao.trim(),
                     codigoTributacaoNacional: servico.codigoTributacaoNacional.trim(),
@@ -430,105 +519,157 @@ export default function EmitirScreen() {
                 colors={['#0EA5E9', '#4F46E5', '#7C3AED']}>
                 <View style={styles.heroSteps}>
                     {steps.map((step, index) => (
-                        <View key={step} style={styles.heroStepChip}>
+                        <Pressable
+                            key={step}
+                            onPress={() => setActiveStep(index)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: activeStep === index }}
+                            style={[styles.heroStepChip, activeStep === index && styles.heroStepChipActive]}>
                             <Text style={styles.heroStepText}>{index + 1}. {step}</Text>
-                        </View>
+                        </Pressable>
                     ))}
                 </View>
             </PageHero>
 
-            <Section
-                step={1}
-                title="Prestador"
-                description="Escolha a empresa que prestará o serviço. Os dados fiscais serão preenchidos automaticamente."
-                gradient={['#4F46E5', '#7C3AED']}>
-                <ClientPicker
-                    clients={clients}
-                    selectedClientId={selectedClientId}
-                    onSelect={setSelectedClientId}
-                    label="Emitente"
-                    hint="A emissão usa o certificado digital A1 e o perfil fiscal NFS-e deste emitente."
-                />
-                {selectedClient && (missingProfile.length > 0 || selectedCertificateUnavailable) ? (
-                    <>
-                        <InlineNotice
-                            tone="warning"
-                            message={[
-                                missingProfile.length ? `Perfil fiscal incompleto: ${missingProfile.join(', ')}.` : '',
-                                !selectedCertificate ? 'Certificado A1 ausente.' : selectedCertificateUnavailable ? 'Certificado A1 vencido ou inativo.' : '',
-                            ].filter(Boolean).join(' ')}
+            {activeStep === 0 ? (
+                <>
+                    <Section
+                        step={1}
+                        title="Informações gerais"
+                        description="Informe a competência e confirme quem está emitindo a DPS."
+                        gradient={['#4F46E5', '#7C3AED']}>
+                        <ClientPicker
+                            clients={clients}
+                            selectedClientId={selectedClientId}
+                            onSelect={setSelectedClientId}
+                            label="Emitente da NFS-e"
+                            hint="A emissão usa o certificado digital A1 e o perfil fiscal NFS-e deste prestador."
                         />
-                        <Link href="/clientes" style={styles.readinessLink}>
-                            Completar cadastro do emitente →
-                        </Link>
-                    </>
-                ) : null}
-            </Section>
+                        {selectedClient && (missingProfile.length > 0 || selectedCertificateUnavailable) ? (
+                            <>
+                                <InlineNotice
+                                    tone="warning"
+                                    message={[
+                                        missingProfile.length ? `Perfil fiscal incompleto: ${missingProfile.join(', ')}.` : '',
+                                        !selectedCertificate ? 'Certificado A1 ausente.' : selectedCertificateUnavailable ? 'Certificado A1 vencido ou inativo.' : '',
+                                    ].filter(Boolean).join(' ')}
+                                />
+                                <Link href="/clientes" style={styles.readinessLink}>
+                                    Completar cadastro do emitente →
+                                </Link>
+                            </>
+                        ) : null}
+                        <Field label="Data de competência" value={dataCompetencia} onChangeText={setDataCompetencia} required placeholder="AAAA-MM-DD" />
+                        <View style={styles.field}>
+                            <Text style={styles.label}>Você irá emitir esta NFS-e como?</Text>
+                            <View style={styles.choiceGroup}>
+                                <View style={[styles.choice, styles.choiceSelected]}>
+                                    <Text style={styles.choiceTextSelected}>Prestador/Fornecedor</Text>
+                                </View>
+                            </View>
+                            <Text style={styles.switchHint}>Nesta versão, a emissão pelo tomador ou intermediário ainda não é suportada.</Text>
+                        </View>
+                        <View style={styles.serviceHintBox}>
+                            <Text style={styles.serviceHintText}>
+                                Série da DPS: {selectedClient?.nfseSerie || 'definida no cadastro'} · Número: sequencial e gerado pelo sistema
+                            </Text>
+                        </View>
+                        {ibsCbsAvailable ? (
+                            <View style={styles.ibsSection}>
+                                <Text style={styles.label}>Preencher as informações de IBS/CBS?</Text>
+                                <View style={styles.choiceGroup}>
+                                    {([
+                                        [true, 'Sim'],
+                                        [false, 'Não'],
+                                    ] as const).map(([value, label]) => {
+                                        const selected = ibsCbsRequired ? value : informarIbsCbs === value;
+                                        return (
+                                            <Pressable
+                                                key={label}
+                                                onPress={() => !ibsCbsRequired && setInformarIbsCbs(value)}
+                                                disabled={ibsCbsRequired}
+                                                style={[styles.choice, selected && styles.choiceSelected, ibsCbsRequired && !selected && styles.choiceDisabled]}>
+                                                <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>{label}</Text>
+                                            </Pressable>
+                                        );
+                                    })}
+                                </View>
+                                <InlineNotice
+                                    tone="warning"
+                                    message={ibsCbsRequired
+                                        ? 'As informações de IBS/CBS são obrigatórias para competências a partir de 01/01/2027.'
+                                        : 'O Portal Nacional permite informar IBS/CBS para competências a partir de 01/01/2026.'}
+                                />
+                            </View>
+                        ) : null}
+                    </Section>
 
-            <Card style={styles.historyCard}>
-                <View style={styles.historyHeading}>
-                    <Text style={styles.historyTitle}>🕘 Notas anteriores deste emitente</Text>
-                    <Text style={styles.historyDescription}>
-                        Escolha uma NFS-e já emitida para carregar tomador, serviço, valores e data de competência.
-                    </Text>
-                </View>
-                {!selectedClientId ? (
-                    <Text style={styles.historyHint}>Selecione um emitente para consultar o histórico.</Text>
-                ) : loadingHistorico ? (
-                    <Text style={styles.historyHint}>Carregando notas anteriores...</Text>
-                ) : historicoError ? (
-                    <InlineNotice tone="warning" message={historicoError} />
-                ) : historico.length ? (
-                    <View style={styles.historyList}>
-                        {historico.map((item) => {
-                            const selected = activeHistoryId === item.id;
-                            const createdAt = new Date(item.createdAt);
-                            const dateLabel = Number.isNaN(createdAt.getTime())
-                                ? item.dataCompetencia
-                                : createdAt.toLocaleDateString('pt-BR');
-                            return (
-                                <Pressable
-                                    key={item.id}
-                                    onPress={() => applyHistory(item)}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Usar dados da nota de ${dateLabel} para ${item.tomador.razaoSocial}`}
-                                    style={[styles.historyOption, selected && styles.historyOptionSelected]}>
-                                    <View style={styles.historyOptionCopy}>
-                                        <Text style={styles.historyOptionTitle} numberOfLines={1}>
-                                            {item.tomador.razaoSocial}
-                                        </Text>
-                                        <Text style={styles.historyOptionMeta} numberOfLines={2}>
-                                            {dateLabel} · {formatCurrency(item.servico.valor)} · Competência {item.dataCompetencia}
-                                            {item.ambiente === 'producao' ? ' · Produção' : ' · Homologação'}
-                                        </Text>
-                                        <Text style={styles.historyOptionService} numberOfLines={1}>
-                                            {item.servico.descricao}
-                                        </Text>
-                                    </View>
-                                    <Text style={[styles.historyOptionAction, selected && styles.historyOptionActionSelected]}>
-                                        {selected ? 'Carregada ✓' : 'Usar dados'}
-                                    </Text>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-                ) : (
-                    <Text style={styles.historyHint}>
-                        Nenhuma NFS-e emitida para este emitente ainda. Após a primeira emissão, ela aparecerá aqui.
-                    </Text>
-                )}
-                {activeHistoryId ? (
-                    <InlineNotice
-                        tone="warning"
-                        message="Dados carregados de uma nota anterior. Revise a data de competência e o valor antes de transmitir."
-                    />
-                ) : null}
-            </Card>
+                    <Card style={styles.historyCard}>
+                        <View style={styles.historyHeading}>
+                            <Text style={styles.historyTitle}>🕘 Notas anteriores deste emitente</Text>
+                            <Text style={styles.historyDescription}>
+                                Escolha uma NFS-e já emitida para carregar tomador, serviço, valores e data de competência.
+                            </Text>
+                        </View>
+                        {!selectedClientId ? (
+                            <Text style={styles.historyHint}>Selecione um emitente para consultar o histórico.</Text>
+                        ) : loadingHistorico ? (
+                            <Text style={styles.historyHint}>Carregando notas anteriores...</Text>
+                        ) : historicoError ? (
+                            <InlineNotice tone="warning" message={historicoError} />
+                        ) : historico.length ? (
+                            <View style={styles.historyList}>
+                                {historico.map((item) => {
+                                    const selected = activeHistoryId === item.id;
+                                    const createdAt = new Date(item.createdAt);
+                                    const dateLabel = Number.isNaN(createdAt.getTime())
+                                        ? item.dataCompetencia
+                                        : createdAt.toLocaleDateString('pt-BR');
+                                    return (
+                                        <Pressable
+                                            key={item.id}
+                                            onPress={() => applyHistory(item)}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Usar dados da nota de ${dateLabel} para ${item.tomador.razaoSocial}`}
+                                            style={[styles.historyOption, selected && styles.historyOptionSelected]}>
+                                            <View style={styles.historyOptionCopy}>
+                                                <Text style={styles.historyOptionTitle} numberOfLines={1}>
+                                                    {item.tomador.razaoSocial}
+                                                </Text>
+                                                <Text style={styles.historyOptionMeta} numberOfLines={2}>
+                                                    {dateLabel} · {formatCurrency(item.servico.valor)} · Competência {item.dataCompetencia}
+                                                    {item.ambiente === 'producao' ? ' · Produção' : ' · Homologação'}
+                                                </Text>
+                                                <Text style={styles.historyOptionService} numberOfLines={1}>
+                                                    {item.servico.descricao}
+                                                </Text>
+                                            </View>
+                                            <Text style={[styles.historyOptionAction, selected && styles.historyOptionActionSelected]}>
+                                                {selected ? 'Carregada ✓' : 'Usar dados'}
+                                            </Text>
+                                        </Pressable>
+                                    );
+                                })}
+                            </View>
+                        ) : (
+                            <Text style={styles.historyHint}>
+                                Nenhuma NFS-e emitida para este emitente ainda. Após a primeira emissão, ela aparecerá aqui.
+                            </Text>
+                        )}
+                        {activeHistoryId ? (
+                            <InlineNotice
+                                tone="warning"
+                                message="Dados carregados de uma nota anterior. Revise a data de competência e o valor antes de transmitir."
+                            />
+                        ) : null}
+                    </Card>
+                </>
+            ) : null}
 
-            <Section
+            {activeStep === 1 ? <Section
                 step={2}
-                title="Tomador"
-                description="Informe quem contratou o serviço."
+                title="Pessoas"
+                description="Informe o tomador/adquirente e, se diferente, o destinatário do serviço."
                 gradient={['#059669', '#10B981']}>
                 <PresetSelector
                     title="Preset de tomador"
@@ -545,12 +686,40 @@ export default function EmitirScreen() {
                     <Field label="E-mail" value={tomador.email} onChangeText={(value) => updateTomador('email', value)} keyboardType="email-address" />
                     <Field label="Código do município (IBGE)" value={tomador.codigoMunicipio} onChangeText={(value) => updateTomador('codigoMunicipio', value)} keyboardType="numeric" placeholder="Opcional" />
                 </View>
-            </Section>
+                {ibsCbsActive ? (
+                    <View style={styles.ibsSection}>
+                        <Text style={styles.label}>Para fins de apuração do IBS/CBS, o destinatário é o próprio adquirente?</Text>
+                        <View style={styles.choiceGroup}>
+                            {([
+                                [true, 'Sim'],
+                                [false, 'Não'],
+                            ] as const).map(([value, label]) => {
+                                const selected = ibsCbs.destinatarioMesmoTomador === value;
+                                return (
+                                    <Pressable
+                                        key={label}
+                                        onPress={() => updateIbsCbs('destinatarioMesmoTomador', value)}
+                                        style={[styles.choice, selected && styles.choiceSelected]}>
+                                        <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>{label}</Text>
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+                        {!ibsCbs.destinatarioMesmoTomador ? (
+                            <>
+                                <Field label="CPF ou CNPJ do destinatário" value={ibsCbs.destinatarioDocumento} onChangeText={(value) => updateIbsCbs('destinatarioDocumento', formatCpfOrCnpj(value))} keyboardType="numeric" required />
+                                <Field label="Nome/Razão Social do destinatário" value={ibsCbs.destinatarioRazaoSocial} onChangeText={(value) => updateIbsCbs('destinatarioRazaoSocial', value)} required />
+                                <Field label="E-mail do destinatário" value={ibsCbs.destinatarioEmail} onChangeText={(value) => updateIbsCbs('destinatarioEmail', value)} keyboardType="email-address" />
+                            </>
+                        ) : null}
+                    </View>
+                ) : null}
+            </Section> : null}
 
-            <Section
+            {activeStep === 2 ? <Section
                 step={3}
                 title="Serviço"
-                description="Descreva o serviço prestado, o valor e a tributação do ISS."
+                description="Informe o local da prestação, a classificação nacional e descreva o serviço."
                 gradient={['#F59E0B', '#F97316']}>
                 <PresetSelector
                     title="Preset de serviço (NFS-e)"
@@ -584,49 +753,105 @@ export default function EmitirScreen() {
                     <Field label="Código de tributação municipal" value={servico.codigoTributacaoMunicipio} onChangeText={(value) => updateServico('codigoTributacaoMunicipio', value)} placeholder="Opcional" />
                 </View>
                 <Field label="Município da prestação (código IBGE)" value={servico.codigoMunicipioPrestacao} onChangeText={(value) => updateServico('codigoMunicipioPrestacao', value)} keyboardType="numeric" required placeholder="7 dígitos" />
+                {ibsCbsActive ? (
+                    <View style={styles.ibsSection}>
+                        <Text style={styles.label}>IBS/CBS</Text>
+                        <Field
+                            label="Código indicador da operação"
+                            value={ibsCbs.codigoIndicadorOperacao}
+                            onChangeText={(value) => updateIbsCbs('codigoIndicadorOperacao', onlyDigits(value).slice(0, 6))}
+                            keyboardType="numeric"
+                            required
+                            placeholder="6 dígitos"
+                        />
+                    </View>
+                ) : null}
+            </Section> : null}
+
+            {activeStep === 3 ? <Section
+                step={4}
+                title="Valores"
+                description="Revise valores e informações de tributação municipal e de IBS/CBS."
+                gradient={['#F97316', '#EA580C']}>
                 <View style={styles.twoColumns}>
-                    <Field label="Valor do serviço (R$)" value={servico.valor} onChangeText={(value) => updateServico('valor', formatCurrencyInput(value))} keyboardType="numeric" required placeholder="0,00" />
+                    <Field label="Valor da operação/serviço prestado (R$)" value={servico.valor} onChangeText={(value) => updateServico('valor', formatCurrencyInput(value))} keyboardType="numeric" required placeholder="0,00" />
                     <Field label="Alíquota ISS (%)" value={servico.aliquotaIss} onChangeText={(value) => updateServico('aliquotaIss', value)} keyboardType="numeric" placeholder="Ex.: 2" />
                 </View>
-                <View style={styles.field}>
-                    <Text style={styles.label}>Enquadramento do ISS</Text>
-                    <View style={styles.choiceGroup}>
-                        {([
-                            ['1', 'Tributável'],
-                            ['2', 'Imunidade'],
-                            ['3', 'Exportação'],
-                            ['4', 'Não incidência'],
-                        ] as const).map(([value, label]) => {
-                            const selected = servico.tributacaoIss === value;
-                            return (
-                                <Pressable
-                                    key={value}
-                                    onPress={() => updateServico('tributacaoIss', value)}
-                                    style={[styles.choice, selected && { backgroundColor: Palette.indigo, borderColor: Palette.indigo }]}>
-                                    <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>{label}</Text>
-                                </Pressable>
-                            );
-                        })}
+                <View style={styles.twoColumns}>
+                    <View style={styles.field}>
+                        <Text style={styles.label}>Enquadramento do ISS</Text>
+                        <View style={styles.choiceGroup}>
+                            {([
+                                ['1', 'Tributável'],
+                                ['2', 'Imunidade'],
+                                ['3', 'Exportação'],
+                                ['4', 'Não incidência'],
+                            ] as const).map(([value, label]) => {
+                                const selected = servico.tributacaoIss === value;
+                                return (
+                                    <Pressable
+                                        key={value}
+                                        onPress={() => updateServico('tributacaoIss', value)}
+                                        style={[styles.choice, selected && { backgroundColor: Palette.indigo, borderColor: Palette.indigo }]}>
+                                        <Text style={selected ? styles.choiceTextSelected : styles.choiceText}>{label}</Text>
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+                    </View>
+                    <View style={styles.choiceRow}>
+                        <View style={styles.switchCopy}>
+                            <Text style={styles.label}>ISS retido pelo tomador</Text>
+                            <Text style={styles.switchHint}>Ative quando o tomador for responsável pela retenção do ISS.</Text>
+                        </View>
+                        <Switch
+                            value={servico.issRetido}
+                            onValueChange={(value) => updateServico('issRetido', value)}
+                            trackColor={{ false: Palette.borderStrong, true: '#F9A8D4' }}
+                            thumbColor={servico.issRetido ? Palette.pink : Palette.white}
+                            ios_backgroundColor={Palette.borderStrong}
+                        />
                     </View>
                 </View>
-                <View style={styles.choiceRow}>
-                    <View style={styles.switchCopy}>
-                        <Text style={styles.label}>ISS retido pelo tomador</Text>
-                        <Text style={styles.switchHint}>Ative quando o tomador for responsável pela retenção do ISS.</Text>
+                {ibsCbsActive ? (
+                    <View style={styles.ibsSection}>
+                        <Text style={styles.label}>IBS/CBS</Text>
+                        <View style={styles.twoColumns}>
+                            <Field
+                                label="Código de Situação Tributária (CST)"
+                                value={ibsCbs.cst}
+                                onChangeText={(value) => updateIbsCbs('cst', onlyDigits(value).slice(0, 3))}
+                                keyboardType="numeric"
+                                required
+                                placeholder="3 dígitos"
+                            />
+                            <Field
+                                label="Código de Classificação Tributária"
+                                value={ibsCbs.codigoClassificacaoTributaria}
+                                onChangeText={(value) => updateIbsCbs('codigoClassificacaoTributaria', onlyDigits(value).slice(0, 6))}
+                                keyboardType="numeric"
+                                required
+                                placeholder="6 dígitos"
+                            />
+                        </View>
+                        <Field
+                            label="Valor do ajuste da base IBS/CBS - comércio exterior (R$)"
+                            value={valorAjusteBaseIbsCbs}
+                            onChangeText={(value) => setValorAjusteBaseIbsCbs(formatCurrencyInput(value))}
+                            keyboardType="numeric"
+                            placeholder="0,00"
+                        />
+                        <InlineNotice
+                            tone="warning"
+                            message="Ajustes positivos para comércio exterior ainda não podem ser transmitidos pelo layout DPS configurado."
+                        />
                     </View>
-                    <Switch
-                        value={servico.issRetido}
-                        onValueChange={(value) => updateServico('issRetido', value)}
-                        trackColor={{ false: Palette.borderStrong, true: '#F9A8D4' }}
-                        thumbColor={servico.issRetido ? Palette.pink : Palette.white}
-                        ios_backgroundColor={Palette.borderStrong}
-                    />
-                </View>
-            </Section>
+                ) : null}
+            </Section> : null}
 
-            <Section
-                step={4}
-                title="Finalização"
+            {activeStep === 4 ? <Section
+                step={5}
+                title="Emitir NFS-e"
                 description="Revise as informações antes de transmitir a NFS-e."
                 gradient={['#EC4899', '#F43F5E']}>
                 <AmbienteSelector value={ambiente} onChange={setAmbiente} />
@@ -637,7 +862,18 @@ export default function EmitirScreen() {
                     />
                 ) : null}
                 <Field label="Referência" value={referencia} onChangeText={setReferencia} placeholder="Opcional (ex.: nome do evento)" />
-                <Field label="Data de competência" value={dataCompetencia} onChangeText={setDataCompetencia} required placeholder="AAAA-MM-DD" />
+                <View style={styles.serviceHintBox}>
+                    <Text style={styles.serviceHintText}>Competência: {dataCompetencia}</Text>
+                    <Text style={styles.serviceHintText}>Tomador: {tomador.razaoSocial || 'não informado'}</Text>
+                    <Text style={styles.serviceHintText}>Serviço: {servico.descricao || 'não informado'}</Text>
+                    {ibsCbsActive ? (
+                        <Text style={styles.serviceHintText}>
+                            IBS/CBS · CST {ibsCbs.cst || '—'} · Classificação {ibsCbs.codigoClassificacaoTributaria || '—'} · Operação {ibsCbs.codigoIndicadorOperacao || '—'}
+                        </Text>
+                    ) : (
+                        <Text style={styles.serviceHintText}>Informações IBS/CBS: não preenchidas</Text>
+                    )}
+                </View>
                 <View style={styles.totalBox}>
                     <View style={styles.totalColumn}>
                         <Text style={styles.totalLabel}>Valor do serviço</Text>
@@ -656,7 +892,23 @@ export default function EmitirScreen() {
                     gradient={['#4F46E5', '#7C3AED', '#EC4899']}
                 />
                 {errorMessage ? <InlineNotice message={errorMessage} /> : null}
-            </Section>
+            </Section> : null}
+
+            <View style={styles.wizardNavigation}>
+                {activeStep > 0 ? (
+                    <AppButton
+                        label="Voltar"
+                        variant="outline"
+                        onPress={() => setActiveStep((step) => Math.max(0, step - 1))}
+                    />
+                ) : null}
+                {activeStep < steps.length - 1 ? (
+                    <AppButton
+                        label={`Avançar: ${steps[activeStep + 1]}`}
+                        onPress={() => setActiveStep((step) => Math.min(steps.length - 1, step + 1))}
+                    />
+                ) : null}
+            </View>
 
             {result ? (
                 <View style={styles.resultWrap}>
@@ -717,6 +969,10 @@ const styles = StyleSheet.create({
         paddingHorizontal: 10,
         paddingVertical: 5,
     },
+    heroStepChipActive: {
+        backgroundColor: 'rgba(255,255,255,0.34)',
+        borderColor: Palette.white,
+    },
     heroStepText: {
         color: Palette.white,
         fontSize: 11,
@@ -765,6 +1021,27 @@ const styles = StyleSheet.create({
         color: Palette.white,
         fontSize: 13,
         fontWeight: '800',
+    },
+    choiceSelected: {
+        backgroundColor: Palette.indigo,
+        borderColor: Palette.indigo,
+    },
+    choiceDisabled: {
+        opacity: 0.6,
+    },
+    ibsSection: {
+        backgroundColor: Palette.surfaceMuted,
+        borderColor: Palette.border,
+        borderRadius: 16,
+        borderWidth: 1,
+        gap: 12,
+        padding: 14,
+    },
+    wizardNavigation: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        justifyContent: 'space-between',
     },
     presetSelector: {
         backgroundColor: Palette.violetSoft,

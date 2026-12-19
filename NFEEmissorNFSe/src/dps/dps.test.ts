@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import tls from "node:tls";
 import { gunzipSync } from "node:zlib";
-import { createSignedTestDps, buildTestCertificate } from "./fixture.js";
+import { createSignedTestDps, buildTestCertificate, createTestDps } from "./fixture.js";
+import { buildDpsXml } from "./dps-builder.js";
 import { readCertificateMaterial } from "../certificate-material.js";
 import { clientErrorStatus } from "../error-status.js";
 import { SistemaNacionalProvider } from "../providers/sistema-nacional-provider.js";
@@ -43,6 +44,12 @@ test("builds, signs and sends an emission to the configured environment", async 
                 regimeEspecialTributacao: "5",
             },
             dps: { serie: "1", numero: "42", dataCompetencia: "2026-12-01" },
+            ibsCbs: {
+                codigoIndicadorOperacao: "010101",
+                indicadorDestinatario: "0",
+                cst: "000",
+                codigoClassificacaoTributaria: "000001",
+            },
             tomador: { documento: "33444555000199", razaoSocial: "Tomador de Teste", email: "tomador@example.com" },
             servico: {
                 codigoMunicipioPrestacao: "3304557",
@@ -70,6 +77,8 @@ test("builds, signs and sends an emission to the configured environment", async 
         assert.equal(sentEnvironment, "homologacao");
         assert.match(sentXml, /<nDPS>42<\/nDPS>/);
         assert.match(sentXml, /<cTribNac>120701<\/cTribNac>/);
+        assert.match(sentXml, /<IBSCBS>/);
+        assert.match(sentXml, /<cClassTrib>000001<\/cClassTrib>/);
         assert.equal(verifyDpsXmlSignature(sentXml, certificate), true);
         assert.equal(gunzipSync(Buffer.from(gzipBase64(sentXml), "base64")).toString("utf8"), sentXml);
     } finally {
@@ -78,6 +87,83 @@ test("builds, signs and sends an emission to the configured environment", async 
         if (oldStatusPath === undefined) delete process.env.NFSE_API_HOMOLOGACAO_STATUS_PATH_TEMPLATE;
         else process.env.NFSE_API_HOMOLOGACAO_STATUS_PATH_TEMPLATE = oldStatusPath;
     }
+});
+
+test("includes declared IBS/CBS classification data in the DPS", () => {
+    const request = parseEmitirRequest({
+        ambiente: "homologacao",
+        prestador: {
+            cnpj: "11222333000181",
+            inscricaoMunicipal: "1234567",
+            codigoMunicipio: "3304557",
+            nome: "Prestador de Teste",
+            regimeSimplesNacional: "3",
+            regimeEspecialTributacao: "5",
+        },
+        dps: { serie: "1", numero: "43", dataCompetencia: "2027-01-01" },
+        tomador: { documento: "33444555000199", razaoSocial: "Tomador de Teste" },
+        servico: {
+            codigoMunicipioPrestacao: "3304557",
+            codigoTributacaoNacional: "120701",
+            descricao: "Serviço de teste",
+            valor: 100,
+            tributacaoIss: "1",
+            issRetido: false,
+        },
+        ibsCbs: {
+            codigoIndicadorOperacao: "010101",
+            indicadorDestinatario: "1",
+            destinatario: { documento: "11222333000181", razaoSocial: "Destinatário de Teste" },
+            cst: "000",
+            codigoClassificacaoTributaria: "000001",
+        },
+    });
+    const xml = buildDpsXml({
+        ...createTestDps("3"),
+        ibsCbs: request.ibsCbs,
+    });
+    assert.match(xml, /<IBSCBS>/);
+    assert.match(xml, /<finNFSe>0<\/finNFSe>/);
+    assert.match(xml, /<cIndOp>010101<\/cIndOp>/);
+    assert.match(xml, /<indDest>1<\/indDest>/);
+    assert.match(xml, /<CNPJ>11222333000181<\/CNPJ>/);
+    assert.match(xml, /<cClassTrib>000001<\/cClassTrib>/);
+    assert.equal(request.ibsCbs?.indicadorDestinatario, "1");
+});
+
+test("requires IBS/CBS fields for competencies from 2027 and rejects unsupported base adjustments", () => {
+    const body = {
+        ambiente: "homologacao",
+        prestador: {
+            cnpj: "11222333000181",
+            inscricaoMunicipal: "1234567",
+            codigoMunicipio: "3304557",
+            nome: "Prestador",
+            regimeSimplesNacional: "3",
+            regimeEspecialTributacao: "0",
+        },
+        dps: { serie: "1", numero: "1", dataCompetencia: "2027-01-01" },
+        tomador: { razaoSocial: "Tomador" },
+        servico: {
+            codigoMunicipioPrestacao: "3304557",
+            codigoTributacaoNacional: "120701",
+            descricao: "Serviço",
+            valor: 1,
+            tributacaoIss: "1",
+            issRetido: false,
+        },
+    };
+    assert.throws(() => parseEmitirRequest(body), /ibsCbs is required/);
+    assert.throws(() => parseEmitirRequest({
+        ...body,
+        ibsCbs: {
+            codigoIndicadorOperacao: "010101",
+            indicadorDestinatario: "0",
+            cst: "000",
+            codigoClassificacaoTributaria: "000001",
+            valorAjusteBaseCalculo: 10,
+        },
+    }), /base adjustments.*not supported/);
 });
 
 test("reads a legacy-encrypted PFX into PEM accepted by TLS under OpenSSL 3", () => {

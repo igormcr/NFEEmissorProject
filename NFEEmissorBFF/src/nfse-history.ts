@@ -13,6 +13,17 @@ export type NfseHistorySnapshot = {
         codigoMunicipio?: string;
     };
     dataCompetencia: string;
+    ibsCbs?: {
+        codigoIndicadorOperacao: string;
+        indicadorDestinatario: "0" | "1";
+        destinatario?: {
+            documento: string;
+            razaoSocial: string;
+            email?: string;
+        };
+        cst: string;
+        codigoClassificacaoTributaria: string;
+    };
     servico: {
         codigoMunicipioPrestacao: string;
         codigoTributacaoNacional: string;
@@ -61,6 +72,40 @@ export function snapshotFromEmissionRequest(value: unknown): NfseHistorySnapshot
     const codigoTributacaoNacional = optionalString(servico.codigoTributacaoNacional) ?? "";
     const codigoTributacaoMunicipio = optionalString(servico.codigoTributacaoMunicipio);
     const aliquotaIssPercentual = servico.aliquotaIssPercentual;
+    const ibsCbsValue = asRecord(body.ibsCbs);
+    let ibsCbs: NfseHistorySnapshot["ibsCbs"];
+    if (ibsCbsValue) {
+        const codigoIndicadorOperacao = optionalString(ibsCbsValue.codigoIndicadorOperacao);
+        const cst = optionalString(ibsCbsValue.cst);
+        const codigoClassificacaoTributaria = optionalString(ibsCbsValue.codigoClassificacaoTributaria);
+        const indicadorDestinatario = ibsCbsValue.indicadorDestinatario;
+        if (
+            codigoIndicadorOperacao &&
+            cst &&
+            codigoClassificacaoTributaria &&
+            (indicadorDestinatario === "0" || indicadorDestinatario === "1")
+        ) {
+            const destinatarioValue = asRecord(ibsCbsValue.destinatario);
+            const documentoDestinatario = optionalString(destinatarioValue?.documento)?.replace(/\D/g, "");
+            const razaoSocialDestinatario = optionalString(destinatarioValue?.razaoSocial);
+            const emailDestinatario = optionalString(destinatarioValue?.email);
+            ibsCbs = {
+                codigoIndicadorOperacao,
+                indicadorDestinatario,
+                ...(indicadorDestinatario === "1" && documentoDestinatario && razaoSocialDestinatario
+                    ? {
+                        destinatario: {
+                            documento: documentoDestinatario,
+                            razaoSocial: razaoSocialDestinatario,
+                            ...(emailDestinatario ? { email: emailDestinatario } : {}),
+                        },
+                    }
+                    : {}),
+                cst,
+                codigoClassificacaoTributaria,
+            };
+        }
+    }
     const tributacaoIss = servico.tributacaoIss === "2"
         || servico.tributacaoIss === "3"
         || servico.tributacaoIss === "4"
@@ -76,6 +121,7 @@ export function snapshotFromEmissionRequest(value: unknown): NfseHistorySnapshot
             ...(codigoMunicipio ? { codigoMunicipio } : {}),
         },
         dataCompetencia,
+        ...(ibsCbs ? { ibsCbs } : {}),
         servico: {
             codigoMunicipioPrestacao,
             codigoTributacaoNacional,

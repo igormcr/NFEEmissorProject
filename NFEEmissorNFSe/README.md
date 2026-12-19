@@ -134,6 +134,12 @@ Exemplo de corpo enviado ao BFF:
     "razaoSocial": "Contratante de Teste",
     "email": "teste@example.com"
   },
+  "ibsCbs": {
+    "codigoIndicadorOperacao": "010101",
+    "indicadorDestinatario": "0",
+    "cst": "000",
+    "codigoClassificacaoTributaria": "000001"
+  },
   "servico": {
     "codigoMunicipioPrestacao": "3304557",
     "codigoTributacaoNacional": "120701",
@@ -152,3 +158,11 @@ vigente; ele não é inferido automaticamente do item da lista da LC 116. O camp
 de enquadramento do ISS segue os códigos do XSD. A resposta de emissão deve
 conter chave de acesso/identificador da NFS-e. Não use dados fiscais fictícios
 para tentar uma emissão no servidor restrito.
+
+Conforme o aviso do Portal Nacional reproduzido nas telas fornecidas, IBS/CBS
+pode ser informado para competências a partir de 01/01/2026 e é obrigatório a
+partir de 01/01/2027. O backend valida e serializa o indicador da operação, o
+indicador/dados do destinatário e os códigos CST/classificação. Ajustes positivos
+de base para comércio exterior são bloqueados porque o layout DPS 1.01 atualmente
+usado pelo emissor não tem um elemento correspondente; confirme o leiaute oficial
+vigente antes de habilitar a emissão em produção após a atualização da SEFIN.

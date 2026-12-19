@@ -45,6 +45,58 @@ export function parseEmitirRequest(value: unknown): EmitirNfseRequest {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataCompetencia) || Number.isNaN(parsedCompetencia.getTime()) || parsedCompetencia.toISOString().slice(0, 10) !== dataCompetencia) {
         throw new Error("dps.dataCompetencia must be a valid date in YYYY-MM-DD format");
     }
+    const ibsCbsValue = value.ibsCbs;
+    if (dataCompetencia >= "2027-01-01" && !isRecord(ibsCbsValue)) {
+        throw new Error("ibsCbs is required for competencies on or after 2027-01-01");
+    }
+    let ibsCbs: EmitirNfseRequest["ibsCbs"];
+    if (ibsCbsValue !== undefined) {
+        if (!isRecord(ibsCbsValue)) throw new Error("ibsCbs must be an object");
+        const codigoIndicadorOperacao = requiredString(ibsCbsValue.codigoIndicadorOperacao, "ibsCbs.codigoIndicadorOperacao");
+        if (!/^\d{6}$/.test(codigoIndicadorOperacao)) throw new Error("ibsCbs.codigoIndicadorOperacao must contain 6 digits");
+        if (ibsCbsValue.indicadorDestinatario !== "0" && ibsCbsValue.indicadorDestinatario !== "1") {
+            throw new Error("ibsCbs.indicadorDestinatario must be 0 or 1");
+        }
+        const cst = requiredString(ibsCbsValue.cst, "ibsCbs.cst");
+        if (!/^\d{3}$/.test(cst)) throw new Error("ibsCbs.cst must contain 3 digits");
+        const codigoClassificacaoTributaria = requiredString(
+            ibsCbsValue.codigoClassificacaoTributaria,
+            "ibsCbs.codigoClassificacaoTributaria",
+        );
+        if (!/^\d{6}$/.test(codigoClassificacaoTributaria)) {
+            throw new Error("ibsCbs.codigoClassificacaoTributaria must contain 6 digits");
+        }
+        const ajuste = ibsCbsValue.valorAjusteBaseCalculo;
+        if (ajuste !== undefined && (typeof ajuste !== "number" || !Number.isFinite(ajuste) || ajuste < 0)) {
+            throw new Error("ibsCbs.valorAjusteBaseCalculo must be a non-negative number");
+        }
+        if (typeof ajuste === "number" && ajuste > 0) {
+            throw new Error("IBS/CBS base adjustments for foreign trade are not supported by the configured DPS schema");
+        }
+        const destinatarioValue = ibsCbsValue.destinatario;
+        let destinatario: NonNullable<EmitirNfseRequest["ibsCbs"]>["destinatario"];
+        if (ibsCbsValue.indicadorDestinatario === "1") {
+            if (!isRecord(destinatarioValue)) throw new Error("ibsCbs.destinatario is required when the recipient differs from the acquirer");
+            const documentoDestinatario = requiredString(destinatarioValue.documento, "ibsCbs.destinatario.documento").replace(/\D/g, "");
+            if (!/^\d{11}$|^\d{14}$/.test(documentoDestinatario)) {
+                throw new Error("ibsCbs.destinatario.documento must contain 11 or 14 digits");
+            }
+            destinatario = {
+                documento: documentoDestinatario,
+                razaoSocial: requiredString(destinatarioValue.razaoSocial, "ibsCbs.destinatario.razaoSocial"),
+                email: typeof destinatarioValue.email === "string" ? destinatarioValue.email.trim() || undefined : undefined,
+            };
+        } else if (destinatarioValue !== undefined) {
+            throw new Error("ibsCbs.destinatario must not be provided when the recipient is the acquirer");
+        }
+        ibsCbs = {
+            codigoIndicadorOperacao,
+            indicadorDestinatario: ibsCbsValue.indicadorDestinatario,
+            ...(destinatario ? { destinatario } : {}),
+            cst,
+            codigoClassificacaoTributaria,
+        };
+    }
     const cnpj = requiredString(prestador.cnpj, "prestador.cnpj").replace(/\D/g, "");
     if (!/^\d{14}$/.test(cnpj)) throw new Error("prestador.cnpj must contain 14 digits");
     const codigoMunicipio = requiredString(prestador.codigoMunicipio, "prestador.codigoMunicipio");
@@ -93,6 +145,7 @@ export function parseEmitirRequest(value: unknown): EmitirNfseRequest {
             issRetido: servico.issRetido,
         },
         dps: { serie, numero, dataCompetencia },
+        ...(ibsCbs ? { ibsCbs } : {}),
         referencia: typeof value.referencia === "string" ? value.referencia.trim() || undefined : undefined,
     };
 }
