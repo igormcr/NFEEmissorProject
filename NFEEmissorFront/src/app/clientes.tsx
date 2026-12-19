@@ -12,7 +12,7 @@ import { TextField } from '@/components/ui/text-field';
 import { Palette } from '@/constants/theme';
 import { Alert } from '@/lib/alert';
 import { formatCep, formatCnpj, getEmitterCertificate, getMissingFiscalProfileFields, isValidCnpj } from '@/lib/emitter-readiness';
-import { createClient, deleteClient, listCertificates, listClients, updateClient, uploadCertificate } from '@/lib/nfe-api';
+import { createClient, deleteClient, inspectCertificateCnpj, listCertificates, listClients, updateClient, uploadCertificate } from '@/lib/nfe-api';
 import type { CertificateInfo, Client, Uf } from '@/types/nfe';
 
 const emptyAddress = { logradouro: '', numero: '', bairro: '', codigoMunicipio: '', nomeMunicipio: '', uf: 'SP' as const, cep: '', codigoPais: '1058', nomePais: 'Brasil' };
@@ -65,6 +65,7 @@ export default function ClientesScreen() {
     const [regimeSimplesNacional, setRegimeSimplesNacional] = useState('');
     const [regimeEspecialTributacao, setRegimeEspecialTributacao] = useState('');
     const [lookingUpCnpj, setLookingUpCnpj] = useState(false);
+    const [lookingUpCertificateCnpj, setLookingUpCertificateCnpj] = useState(false);
     const [wizardStep, setWizardStep] = useState(1);
 
     const loadClients = async () => {
@@ -263,12 +264,12 @@ export default function ClientesScreen() {
         }
     };
 
-    const handleLookupCnpj = async () => {
-        const normalizedCnpj = cnpj.replace(/\D/g, '');
-        if (!normalizedCnpj) return;
+    const handleLookupCnpj = async (value = cnpj): Promise<boolean> => {
+        const normalizedCnpj = value.replace(/\D/g, '');
+        if (!normalizedCnpj) return false;
         if (!isValidCnpj(normalizedCnpj)) {
             Alert.alert('CNPJ inválido', 'Informe um CNPJ válido para consultar os dados da empresa.');
-            return;
+            return false;
         }
         setLookingUpCnpj(true);
         try {
@@ -285,10 +286,42 @@ export default function ClientesScreen() {
             setNeighborhood(asText(record.bairro));
             setZipCode(formatCep(asText(record.cep)));
             if (typeof record.uf === 'string' && ufOptions.includes(record.uf as Uf)) setStateUf(record.uf as Uf);
+            return true;
         } catch (error) {
             Alert.alert('Consulta de CNPJ', error instanceof Error ? error.message : 'Não foi possível consultar os dados do CNPJ.');
+            return false;
         } finally {
             setLookingUpCnpj(false);
+        }
+    };
+
+    const handleLookupCompanyFromCertificate = async () => {
+        if (!selectedFile || !certificatePassword) {
+            Alert.alert('Certificado obrigatório', 'Selecione o arquivo PFX e informe a senha para buscar a empresa.');
+            return;
+        }
+        setLookingUpCertificateCnpj(true);
+        try {
+            const fileResponse = await fetch(selectedFile.uri);
+            if (!fileResponse.ok) throw new Error('Não foi possível ler o arquivo do certificado.');
+            const response = await inspectCertificateCnpj(
+                await fileResponse.blob(),
+                selectedFile.name,
+                certificatePassword,
+            );
+            const extractedCnpj = response.data.cnpj;
+            if (!isValidCnpj(extractedCnpj)) {
+                throw new Error('O certificado não contém um CNPJ válido para consulta.');
+            }
+            setCnpj(formatCnpj(extractedCnpj));
+            if (await handleLookupCnpj(extractedCnpj)) setWizardStep(1);
+        } catch (error) {
+            Alert.alert(
+                'Consulta pelo certificado',
+                error instanceof Error ? error.message : 'Não foi possível consultar os dados usando o certificado.',
+            );
+        } finally {
+            setLookingUpCertificateCnpj(false);
         }
     };
 
@@ -355,6 +388,14 @@ export default function ClientesScreen() {
                         onPress={() => void handleLookupCnpj()}
                         loading={lookingUpCnpj}
                         icon="🔎"
+                    />
+                ) : null}
+                {!editingId ? (
+                    <AppButton
+                        label="Começar pelo certificado A1"
+                        variant="outline"
+                        onPress={() => setWizardStep(2)}
+                        icon="📎"
                     />
                 ) : null}
                 <View style={styles.row}>
@@ -483,6 +524,21 @@ export default function ClientesScreen() {
                     style={styles.passwordToggle}>
                     <Text style={styles.passwordToggleText}>{showCertificatePassword ? 'Ocultar senha' : 'Mostrar senha'}</Text>
                 </Pressable>
+                {!editingId ? (
+                    <AppButton
+                        label={lookingUpCertificateCnpj ? 'Lendo certificado e consultando...' : 'Buscar empresa pelo certificado'}
+                        variant="outline"
+                        onPress={() => void handleLookupCompanyFromCertificate()}
+                        loading={lookingUpCertificateCnpj}
+                        disabled={!selectedFile || !certificatePassword}
+                        icon="🔎"
+                    />
+                ) : null}
+                {!editingId ? (
+                    <Text style={styles.certificateLookupHint}>
+                        O certificado é usado apenas para extrair o CNPJ; ele não será salvo nesta consulta.
+                    </Text>
+                ) : null}
                 </>
                 </> : null}
                 {!editingId && wizardStep === 1 ? (
@@ -740,6 +796,11 @@ const styles = StyleSheet.create({
         color: Palette.indigo,
         fontSize: 12,
         fontWeight: '700',
+    },
+    certificateLookupHint: {
+        color: Palette.inkSoft,
+        fontSize: 12,
+        lineHeight: 17,
     },
     cardTitleRow: {
         flexDirection: 'row',

@@ -2,7 +2,9 @@ import express from "express";
 import { AppDataSource } from "./data-source.js";
 import {
     certificateUpload,
+    certificateInspectionUpload,
     createCertificate,
+    inspectCertificateCnpj,
     deleteCertificate,
     associateCertificateClient,
     listCertificates,
@@ -52,6 +54,7 @@ app.post("/api/v1/auth/login", login);
 app.get("/api/v1/auth/me", authenticateRequest, currentUser);
 
 app.use("/api/v1", authenticateRequest);
+app.post("/api/v1/certificados/consultar-cnpj", certificateInspectionUpload, inspectCertificateCnpj);
 app.post("/api/v1/certificados", certificateUpload, createCertificate);
 app.get("/api/v1/certificados", listCertificates);
 app.delete("/api/v1/certificados/:id", deleteCertificate);

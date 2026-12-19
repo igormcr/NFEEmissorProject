@@ -529,6 +529,15 @@ export default function EmitirScreen() {
                         </Pressable>
                     ))}
                 </View>
+                <Link href="/presets" asChild>
+                    <AppButton
+                        label="Editar presets"
+                        variant="outline"
+                        icon="⚙️"
+                        style={styles.presetsButton}
+                        textStyle={styles.presetsButtonText}
+                    />
+                </Link>
             </PageHero>
 
             {activeStep === 0 ? (
@@ -976,6 +985,19 @@ const styles = StyleSheet.create({
     heroStepText: {
         color: Palette.white,
         fontSize: 11,
+        fontWeight: '700',
+    },
+    presetsButton: {
+        alignSelf: 'flex-start',
+        backgroundColor: 'rgba(255,255,255,0.16)',
+        borderColor: 'rgba(255,255,255,0.32)',
+        borderRadius: 999,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+    },
+    presetsButtonText: {
+        color: Palette.white,
+        fontSize: 12,
         fontWeight: '700',
     },
     field: {

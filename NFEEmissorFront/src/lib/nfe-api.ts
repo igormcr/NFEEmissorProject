@@ -27,6 +27,15 @@ function throwApiError(error: unknown, fallback: string): never {
         const serverMessage = error.response?.data?.message;
         if (typeof serverMessage === 'string' && serverMessage.trim()) {
             const message = serverMessage.trim();
+            const diagnostic = error.response?.data?.diagnostic;
+            if (
+                diagnostic &&
+                typeof diagnostic === 'object' &&
+                typeof diagnostic.stage === 'string' &&
+                typeof diagnostic.reason === 'string'
+            ) {
+                throw new Error(`${message}\nEtapa: ${diagnostic.stage}\nDetalhe: ${diagnostic.reason}`);
+            }
             if (/NFSE_API_(HOMOLOGACAO|PRODUCAO)_/.test(message)) {
                 throw new Error('Integração NFS-e indisponível. Fale com o administrador.');
             }
@@ -103,6 +112,17 @@ export async function uploadCertificate(file: Blob, fileName: string, password: 
         return await bffApi.post('/api/v1/certificados', formData, { headers: { 'X-Client-Id': clientId } });
     } catch (error) {
         throwApiError(error, 'Não foi possível enviar o certificado.');
+    }
+}
+
+export async function inspectCertificateCnpj(file: Blob, fileName: string, password: string) {
+    const formData = new FormData();
+    formData.append('file', file, fileName);
+    formData.append('password', password);
+    try {
+        return await bffApi.post<{ cnpj: string }>('/api/v1/certificados/consultar-cnpj', formData);
+    } catch (error) {
+        throwApiError(error, 'Não foi possível ler o CNPJ do certificado.');
     }
 }
 

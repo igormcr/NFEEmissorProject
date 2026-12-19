@@ -1,0 +1,10 @@
+feat: add certificate inspection and improved error diagnostics
+
+- Backend (BFF):
+  - Added PfxParseError and getPfxParseDiagnostic for better error granularity and security (password redaction).
+  - Added POST /api/v1/certificados/consultar-cnpj endpoint to extract CNPJ from PFX.
+  - Enhanced certificate upload error logging with detailed diagnostics.
+- Frontend:
+  - Added "Search company via certificate" workflow in ClientesScreen.
+  - Improved error reporting in nfe-api.ts to display backend diagnostic info.
+  - Added "Edit presets" link in EmitirScreen.

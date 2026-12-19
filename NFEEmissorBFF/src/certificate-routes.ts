@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import multer from "multer";
 import { AppDataSource } from "./data-source.js";
 import { encryptSecret } from "./certificate-crypto.js";
-import { parsePfx } from "./certificate-service.js";
+import { getPfxParseDiagnostic, parsePfx } from "./certificate-service.js";
 import { Certificate } from "./entities/Certificate.js";
 import { Client } from "./entities/Client.js";
 import { getAuthenticatedUserId } from "./auth.js";
@@ -29,7 +29,49 @@ function publicCertificate(certificate: Certificate, client?: Client | null) {
     };
 }
 
+function logCertificateFailure(operation: string, status: number, error: unknown, password: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    const diagnostic = getPfxParseDiagnostic(error, typeof password === "string" ? password : "");
+    console.error(JSON.stringify({
+        event: "certificate_operation_failed",
+        operation,
+        status,
+        message,
+        ...(diagnostic ? { parseStage: diagnostic.stage, parseReason: diagnostic.reason } : {}),
+    }));
+}
+
 export const certificateUpload = upload.single("file");
+export const certificateInspectionUpload = upload.single("file");
+
+export async function inspectCertificateCnpj(request: Request, response: Response) {
+    try {
+        const password = request.body?.password;
+        const file = request.file;
+        if (!file || typeof password !== "string" || !password) {
+            response.status(400).json({ message: "A PFX file and its password are required" });
+            return;
+        }
+
+        const metadata = parsePfx(file.buffer, password);
+        const cnpj = metadata.cnpj?.replace(/\D/g, "");
+        if (!cnpj || cnpj.length !== 14) {
+            response.status(400).json({ message: "Certificate CNPJ not found in PFX" });
+            return;
+        }
+        response.json({ cnpj });
+    } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not inspect certificate";
+        const status = /required|Invalid|not found/i.test(message) ? 400 : 500;
+        const password = request.body?.password;
+        const diagnostic = getPfxParseDiagnostic(error, typeof password === "string" ? password : "");
+        logCertificateFailure("inspect", status, error, password);
+        response.status(status).json({
+            message,
+            ...(diagnostic && process.env.NODE_ENV !== "production" ? { diagnostic } : {}),
+        });
+    }
+}
 
 export async function createCertificate(request: Request, response: Response) {
     try {
@@ -82,8 +124,13 @@ export async function createCertificate(request: Request, response: Response) {
     } catch (error) {
         const message = error instanceof Error ? error.message : "Could not save certificate";
         const status = message.includes("required") || message.includes("Invalid") ? 400 : 500;
-        console.error(`Certificate upload failed (${status}): ${message}`);
-        response.status(status).json({ message });
+        const password = request.body?.password;
+        const diagnostic = getPfxParseDiagnostic(error, typeof password === "string" ? password : "");
+        logCertificateFailure("upload", status, error, password);
+        response.status(status).json({
+            message,
+            ...(diagnostic && process.env.NODE_ENV !== "production" ? { diagnostic } : {}),
+        });
     }
 }
 

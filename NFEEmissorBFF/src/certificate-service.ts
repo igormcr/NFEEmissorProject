@@ -9,6 +9,29 @@ export type ParsedCertificate = {
     expiresAt: Date;
 };
 
+export class PfxParseError extends Error {
+    constructor(
+        readonly stage: string,
+        cause: unknown,
+    ) {
+        super("Invalid PFX certificate or password", { cause });
+        this.name = "PfxParseError";
+    }
+}
+
+export function getPfxParseDiagnostic(error: unknown, password: string): { stage: string; reason: string } | null {
+    if (!(error instanceof PfxParseError)) return null;
+
+    const cause = error.cause;
+    const reason = cause instanceof Error
+        ? `${cause.name}: ${cause.message}`
+        : String(cause);
+    const sanitizedReason = (password ? reason.split(password).join("[redacted]") : reason)
+        .replace(/[\r\n\t]+/g, " ")
+        .slice(0, 500);
+    return { stage: error.stage, reason: sanitizedReason };
+}
+
 function attribute(certificate: forge.pki.Certificate, name: string): string | null {
     const value = certificate.subject.attributes.find(
         (item) => item.shortName === name || item.name === name,
@@ -25,9 +48,21 @@ function findCnpj(certificate: forge.pki.Certificate): string | null {
 }
 
 export function parsePfx(content: Buffer, password: string): ParsedCertificate {
+    let asn1: forge.asn1.Asn1;
     try {
-        const asn1 = forge.asn1.fromDer(content.toString("binary"));
-        const pkcs12 = forge.pkcs12.pkcs12FromAsn1(asn1, password);
+        asn1 = forge.asn1.fromDer(content.toString("binary"));
+    } catch (error) {
+        throw new PfxParseError("asn1_decode", error);
+    }
+
+    let pkcs12: forge.pkcs12.Pkcs12Pfx;
+    try {
+        pkcs12 = forge.pkcs12.pkcs12FromAsn1(asn1, password);
+    } catch (error) {
+        throw new PfxParseError("pkcs12_decrypt_or_parse", error);
+    }
+
+    try {
         const certBagOid = forge.pki.oids.certBag;
         const certificateBag = certBagOid
             ? pkcs12.getBags({ bagType: certBagOid })[certBagOid]?.[0]
@@ -35,7 +70,7 @@ export function parsePfx(content: Buffer, password: string): ParsedCertificate {
         const certificate = certificateBag?.cert;
 
         if (!certificate) {
-            throw new Error("The PFX file does not contain a certificate");
+            throw new PfxParseError("certificate_lookup", new Error("No certificate found in PFX certificate bags"));
         }
 
         return {
@@ -49,7 +84,8 @@ export function parsePfx(content: Buffer, password: string): ParsedCertificate {
             validFrom: certificate.validity.notBefore,
             expiresAt: certificate.validity.notAfter,
         };
-    } catch {
-        throw new Error("Invalid PFX certificate or password");
+    } catch (error) {
+        if (error instanceof PfxParseError) throw error;
+        throw new PfxParseError("certificate_metadata_extraction", error);
     }
 }
