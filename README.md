@@ -61,7 +61,24 @@ flowchart LR
 - Node.js 18+ e npm ou yarn
 - (Opcional) Expo CLI para testes em dispositivos móveis
 
-### Subindo o ambiente (nesta ordem)
+### Início rápido (script)
+
+Na raiz do repositório, rode:
+
+```powershell
+.\start-all.ps1
+```
+
+O script verifica as dependências e sobe, nesta ordem: SQL Server (container Docker), PostgreSQL do assistente (`docker compose`), `NFEEmissorNFSe` (`:3010`), BFF (`:3000`), `nfe-assistant` (`:3020`) e Front (`:8081`). Serviços que já estão ativos na porta são mantidos, e os processos iniciados pelo script rodam em segundo plano com logs em `.run/logs`.
+
+```powershell
+.\stop-all.ps1          # encerra apenas os serviços iniciados pelo script
+.\stop-all.ps1 -Docker  # também para os containers do SQL Server e do PostgreSQL
+```
+
+Opções do `start-all.ps1`: `-SkipFront`, `-SkipAssistant`, `-NoInstall` e `-SqlContainer <nome>` (padrão `practical_banzai`). Na primeira execução ele instala dependências que faltarem (npm e venv Python do assistente) e cria `nfe-assistant/.env` a partir do `.env.example` — preencha `OPENAI_API_KEY` e `INTERNAL_API_KEY` para usar o assistente por completo. No Windows também é possível executar `start-all.cmd` e `stop-all.cmd`.
+
+### Subindo o ambiente manualmente (nesta ordem)
 
 **1. MS SQL Server + migrações do BFF**
 

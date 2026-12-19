@@ -1,0 +1,6 @@
+# Runtime files created by start-all.ps1 (PIDs and logs)
+.run/
+
+# Copilot Orchestrator temporary files
+.orchestrator/
+.worktrees/
