@@ -1,5 +1,15 @@
 # NFEEmissorProject
 
+> **English summary** — NFEEmissorProject is a platform for issuing and consulting **NFS-e** (Brazilian electronic service invoices) for small businesses and accountants. This monorepo contains:
+>
+> - **Front:** React 19 + Expo (TypeScript) UI for issuers, A1 certificates, presets, issuance and status screens
+> - **BFF:** Node.js + Express + TypeORM on SQL Server (authentication, issuer management, certificate custody, DPS numbering, routing)
+> - **NFEEmissorNFSe:** Node.js + TypeScript service integrating with the national NFS-e system (XML signing with A1 certificates, XSD validation)
+> - **nfe-assistant:** AI tax assistant (RAG) built with Python, FastAPI, LangChain, OpenAI and PostgreSQL/pgvector
+>
+> Security decisions: the front end never talks to the NFS-e service directly, the BFF masks CPF/CNPJ before any AI call, and certificates/private keys are never sent to AI services.
+> **Status:** under development — the main issuance, consultation and certificate flows are implemented; end-to-end fiscal homologation, signed cancellation and the assistant UI are pending.
+
 Plataforma para **emissão de Nota Fiscal de Serviço Eletrônica (NFS-e)** voltada a pequenos negócios e contadores, com foco em uso simples e manuseio seguro de certificados digitais.
 
 O repositório reúne o aplicativo (Front), o BFF (Backend for Frontend), o serviço de integração com a NFS-e e o assistente fiscal com IA (RAG). O assistente também está disponível em repositório separado e sua integração com o app está em evolução.
